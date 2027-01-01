@@ -45,6 +45,8 @@ pub struct Item {
     pub dur: f64,
     pub at: i64,
     pub done: bool,
+    /// Could not be played last time: not offered again until it plays.
+    pub failed: bool,
 }
 impl Item {
     pub fn progress(&self) -> f64 {
@@ -92,7 +94,10 @@ impl Store {
     /// Record a position. The last 5% (or 30 s of a short file) counts as finished.
     pub fn mark(&mut self, p: &Path, pos: f64, dur: f64, now: i64) {
         let done = dur > 0.0 && pos >= dur - (dur * 0.05).clamp(2.0, 300.0);
-        self.items.insert(p.to_string_lossy().into_owned(), Item { pos: if done { 0.0 } else { pos }, dur, at: now, done });
+        self.items.insert(p.to_string_lossy().into_owned(), Item { pos: if done { 0.0 } else { pos }, dur, at: now, done, failed: false });
+    }
+    pub fn mark_failed(&mut self, p: &Path, now: i64) {
+        self.items.insert(p.to_string_lossy().into_owned(), Item { at: now, failed: true, ..Item::default() });
     }
     /// Where to start: nothing under 15 seconds, nothing that was finished.
     pub fn resume(&self, p: &Path) -> Option<f64> {
@@ -105,7 +110,7 @@ impl Store {
         let (mut dirs, mut out) = (std::collections::HashSet::new(), Vec::new());
         for (p, item) in all {
             let p = PathBuf::from(p);
-            if crate::media::kind(&p) != Some(crate::media::Kind::Video) || !dirs.insert(p.parent().map(Path::to_path_buf)) {
+            if item.failed || crate::media::kind(&p) != Some(crate::media::Kind::Video) || !dirs.insert(p.parent().map(Path::to_path_buf)) {
                 continue;
             }
             if !item.done {
@@ -114,7 +119,8 @@ impl Store {
                 }
             } else if crate::subs::episode(&crate::paths::label(&p)).is_some() {
                 let (q, i) = crate::media::around(&p);
-                if let Some(next) = q.get(i + 1).filter(|n| self.get(n).is_none_or(|x| !x.done)) {
+                let next = q.iter().skip(i + 1).find(|n| !self.get(n).is_some_and(|x| x.failed));
+                if let Some(next) = next.filter(|n| !self.get(n).is_some_and(|x| x.done)) {
                     out.push((next.clone(), None));
                 }
             }
@@ -187,6 +193,8 @@ mod tests {
         let mut s = Store::default();
         s.mark(&d.join("S01E01.mkv"), 990.0, 1000.0, 1);
         assert_eq!(s.continue_list(5).into_iter().map(|c| c.0).collect::<Vec<_>>(), [d.join("S01E02.mkv")]);
+        s.mark_failed(&d.join("S01E02.mkv"), 5);
+        assert!(s.continue_list(5).is_empty(), "a file that failed is not offered");
         s.mark(&d.join("S01E02.mkv"), 990.0, 1000.0, 2);
         assert!(s.continue_list(5).is_empty());
         std::fs::remove_dir_all(d).unwrap();

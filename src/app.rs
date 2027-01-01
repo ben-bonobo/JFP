@@ -860,6 +860,9 @@ impl App {
                 self.errors += 1;
                 let name = s.path().map(|p| paths::label(p)).unwrap_or_else(|| s.arg());
                 crate::log(&format!("could not play {name}"));
+                if let Some(p) = s.path() {
+                    self.store.mark_failed(p, unix());
+                }
                 self.say(format!("Can't play {name}"));
                 // Skip what is broken, but never race through a whole dead folder.
                 match self.q.next().filter(|i| *i != self.q.at && self.errors < 4) {

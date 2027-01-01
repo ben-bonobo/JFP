@@ -2,6 +2,11 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
+## 0.1.1
+
+- "Continue" no longer offers an episode that could not be played
+- Every release now proves that the previous version can update itself to it
+
 ## 0.1.0
 
 The first release.
