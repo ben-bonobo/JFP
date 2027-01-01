@@ -1792,7 +1792,7 @@ impl App {
         page.follow(&l, ch);
         let depth = self.pages.len();
 
-        let time = jiff::Zoned::now().strftime("%H:%M").to_string();
+        let time = jiff::ZonedDateTime::now().strftime("%H:%M").to_string();
         d.text(w - m, 72.0, 28.0, W::Reg, draw::MID, Al::Right, &time);
         let title = d.fonts.cut(&page.title, 44.0, W::Semi, cw - 160.0);
         d.text(m, 72.0, 44.0, W::Semi, draw::HI, Al::Left, &title);
@@ -2075,7 +2075,7 @@ impl App {
         d.text(tx, by, 26.0, W::Reg, draw::HI, Al::Left, &d.fonts.cut(&line, 26.0, W::Reg, right - tx - 30.0));
         if !image && self.now.dur > 600.0 && right - tx > 720.0 {
             let left = ((self.now.dur - self.now.time).max(0.0) / self.now.speed.max(0.1)) as i64;
-            let end = jiff::Zoned::now().saturating_add(jiff::SignedDuration::from_secs(left));
+            let end = jiff::ZonedDateTime::now().saturating_add(jiff::SignedDuration::from_secs(left));
             d.text(right - 20.0, by, 26.0, W::Reg, draw::MID, Al::Right, &format!("Ends {}", end.strftime("%H:%M")));
         }
     }
