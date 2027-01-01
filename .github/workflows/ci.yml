@@ -71,6 +71,8 @@ jobs:
 
   release:
     needs: [check, dependencies, windows]
+    outputs:
+      published: ${{ steps.new.outputs.yes }}
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -106,3 +108,28 @@ jobs:
           cat docs/release-footer.md >> notes.md
           gh release create "v$VERSION" dist/JFP-Setup.exe dist/JFP.exe dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "JFP $VERSION" --notes-file notes.md --latest
+
+  # The update button, for real: the previous release updates itself to this one.
+  update:
+    needs: [windows, release]
+    if: needs.release.outputs.published == 'true'
+    runs-on: windows-2025
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.windows.outputs.version }}
+    steps:
+      - name: Update the previous release
+        run: |
+          $old = gh release list --json tagName --jq '.[].tagName' | Where-Object { $_ -ne "v$env:VERSION" } | Select-Object -First 1
+          if (-not $old) { 'First release, nothing to update from.'; exit 0 }
+          gh release download $old -p JFP.exe -D app
+          New-Item -ItemType Directory app/JFP-data | Out-Null
+          $p = Start-Process app/JFP.exe -ArgumentList '--update' -PassThru -Wait
+          if ($p.ExitCode) { Get-Content app/JFP-data/JFP.log; throw "update exit code $($p.ExitCode)" }
+          $now = (Get-Item app/JFP.exe).VersionInfo.ProductVersion
+          if ($now -notlike "$env:VERSION*") { throw "expected $env:VERSION, got $now" }
+          gh release download "v$env:VERSION" -p SHA256SUMS.txt -D new
+          $want = ((Select-String ' \*?JFP\.exe$' new/SHA256SUMS.txt).Line -split '\s+')[0]
+          if ((Get-FileHash app/JFP.exe).Hash.ToLower() -ne $want) { throw 'the updated file is not the released one' }
+          "ok  $old updated itself to v$now"
