@@ -2,6 +2,24 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
+## 0.4.0
+
+JFP in your language.
+
+**Languages**
+- The interface speaks 15 languages: English, Hebrew, Arabic, Spanish, Portuguese, French, German, Italian, Russian, Polish, Turkish, Hindi, Chinese, Japanese and Korean. Pick one in *Settings*, at the top. English is the default
+- Hebrew and Arabic turn the whole interface around. The timeline still runs from left to right
+- Each language is one text file, so a correction is a one-line change
+
+**Menus**
+- Subtitles have two menus now: which language to show, and how it looks
+- Values have buttons you can see: minus and plus for numbers, arrows for choices, switches for on and off. Clicking on *Size* no longer makes it grow
+- Languages are picked from a list instead of one by one
+
+**Fixed**
+- Badly damaged films: after a dozen broken places in a row JFP stopped looking for whole pictures, for the rest of the film
+- The graphics card is taken back only after ten calm seconds, not in the middle of the damage
+
 ## 0.3.1
 
 Menus that behave.

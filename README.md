@@ -37,6 +37,7 @@ Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
 - **Your subtitles, your way.** 11 built-in fonts plus all of yours, 10 styles from a thin outline to neon, 7 colours, top to bottom, left to right. You see each choice on the film while you choose.
 - **Plays what others give up on.** A file with holes, like an unfinished download, goes on behind the hole and tells you what it skipped.
 - **Remembers.** Where you stopped, which language you picked, how big you like the text. The home screen offers the next episode.
+- **Speaks your language.** 15 of them, from Hebrew to Japanese, mirrored where people read from right to left. [Correct or add one](CONTRIBUTING.md#translations): it is one text file.
 - **Made for the TV.** Large type, one clear highlight, safe margins, works with arrows + OK + Back.
 - **One window.** Open another file while it runs and it plays there.
 - **Updates itself.** It looks for a new version at start, fetches and checks it while you watch, and uses it the next time. One switch turns that off.
@@ -44,6 +45,7 @@ Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
 <table>
 <tr><td><img src="docs/img/home.jpg" alt="Home screen: continue watching, media folders, settings"></td><td><img src="docs/img/browse.jpg" alt="Folder view with picture thumbnails and progress bars"></td></tr>
 <tr><td><img src="docs/img/subs.jpg" alt="Subtitle menu with languages, size and timing"></td><td><img src="docs/img/music.jpg" alt="Music view with cover, title and artist"></td></tr>
+<tr><td><img src="docs/img/style.jpg" alt="Subtitle settings with minus and plus buttons, beside the film"></td><td><img src="docs/img/hebrew.jpg" alt="Home screen in Hebrew, mirrored from right to left"></td></tr>
 </table>
 
 <sub>The films, songs and photos in these pictures are made up and were drawn for this page.</sub>

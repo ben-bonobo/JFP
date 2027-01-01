@@ -2,7 +2,7 @@
 
 ## On every change, by CI (Windows Server 2025, software graphics)
 
-Home screen · HEVC 10-bit with AC3 · H.264 with DTS · FLAC with cover · photos advancing · every common codec present in the engine · wheel, volume bar and pointer · menus that scroll without moving the film or the selection · Stop, Back and Close by mouse · Hebrew subtitles in windows-1255 · subtitles by episode tag · next episode · a film with 21 seconds of it missing plays on · broken file skipped · whole folder · portable mode · silent install, default player for free types, old defaults restored, Start menu, uninstall · after a release: the previous version updates itself
+Home screen · HEVC 10-bit with AC3 · H.264 with DTS · FLAC with cover · photos advancing · every common codec present in the engine · wheel, volume bar and pointer · menus that scroll without moving the film or the selection · Stop, Back and Close by mouse · every text in every language present, with its numbers and names · the interface in Hebrew · Hebrew subtitles in windows-1255 · subtitles by episode tag · next episode · a film with 21 seconds of it missing plays on · broken file skipped · whole folder · portable mode · silent install, default player for free types, old defaults restored, Start menu, uninstall · after a release: the previous version updates itself
 
 Weekly and when its code changes: TVmaze, Wikidata and Wikipedia still answer as expected.
 

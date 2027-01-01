@@ -1,5 +1,6 @@
 //! Pages of cards: the home screen and folders. Pure layout and navigation, no drawing and no mpv.
 use crate::draw::{icon, Rect};
+use crate::lang::{tr, trf};
 use crate::media::{self, Kind};
 use crate::paths;
 use crate::store::Store;
@@ -33,7 +34,7 @@ pub struct Page {
     /// The wheel scrolled the page: the focus may be out of view.
     pub free: bool,
     /// Shown when there is nothing to pick.
-    pub empty: &'static str,
+    pub empty: String,
 }
 pub struct Layout {
     pub cards: Vec<Rect>,
@@ -82,19 +83,19 @@ impl Page {
         let cont = store.continue_list(4);
         if !cont.is_empty() {
             let s = sections.len();
-            sections.push("Continue watching".into());
+            sections.push(tr("Continue watching").into());
             for (p, item) in cont {
                 let mut c = file_card(&p, store, s);
                 c.sub = match item {
-                    Some(i) => format!("{} left", crate::app::clock((i.dur - i.pos).max(0.0))),
-                    None if store.get(&p).is_some_and(|i| !i.done) => "Just started".into(),
-                    None => "Next episode".into(),
+                    Some(i) => trf("{} left", &[&crate::app::clock((i.dur - i.pos).max(0.0))]),
+                    None if store.get(&p).is_some_and(|i| !i.done) => tr("Just started").into(),
+                    None => tr("Next episode").into(),
                 };
                 cards.push(c);
             }
         }
         let s = sections.len();
-        sections.push("Browse".into());
+        sections.push(tr("Browse").into());
         for (name, p) in paths::folders() {
             let i = match name.as_str() {
                 "Videos" => icon::FILM,
@@ -102,14 +103,14 @@ impl Page {
                 "Pictures" => icon::IMAGE,
                 _ => icon::DOWN,
             };
-            cards.push(tile(&name, i, Act::Open(p), s));
+            cards.push(tile(tr(&name), i, Act::Open(p), s));
         }
         match &paths::drives()[..] {
             [] => {}
-            [(_, only)] => cards.push(tile("This PC", icon::DISK, Act::Open(only.clone()), s)),
-            _ => cards.push(tile("This PC", icon::DISK, Act::Open(PathBuf::new()), s)),
+            [(_, only)] => cards.push(tile(tr("This PC"), icon::DISK, Act::Open(only.clone()), s)),
+            _ => cards.push(tile(tr("This PC"), icon::DISK, Act::Open(PathBuf::new()), s)),
         }
-        Page { title: "JFP".into(), dir: None, sections, cards, focus: 0, scroll: 0.0, free: false, empty: "" }
+        Page { title: "JFP".into(), dir: None, sections, cards, focus: 0, scroll: 0.0, free: false, empty: String::new() }
     }
 
     /// The empty path stands for the list of drives.
@@ -118,24 +119,24 @@ impl Page {
             let cards = paths::drives().iter().map(|(n, p)| tile(n, icon::DISK, Act::Open(p.clone()), 0)).collect();
             let sections = vec![String::new()];
             return Page {
-                title: "This PC".into(),
+                title: tr("This PC").into(),
                 dir: Some(PathBuf::new()),
                 sections,
                 cards,
                 focus: 0,
                 scroll: 0.0,
                 free: false,
-                empty: "",
+                empty: String::new(),
             };
         }
         let (l, empty) = match media::list(dir) {
-            Ok(l) => (l, "Nothing to play in this folder."),
-            Err(_) => (media::Listing::default(), "This folder can't be opened."),
+            Ok(l) => (l, tr("Nothing to play in this folder.")),
+            Err(_) => (media::Listing::default(), tr("This folder can't be opened.")),
         };
         let (mut sections, mut cards) = (vec![], vec![]);
         if !l.dirs.is_empty() || !l.files.is_empty() {
             sections.push(String::new());
-            cards.push(tile("Play all", icon::PLAY, Act::PlayAll(dir.to_path_buf()), 0));
+            cards.push(tile(tr("Play all"), icon::PLAY, Act::PlayAll(dir.to_path_buf()), 0));
             cards.extend(l.dirs.iter().map(|d| tile(&paths::label(d), icon::FOLDER, Act::Open(d.clone()), 0)));
         }
         if !l.files.is_empty() {
@@ -151,7 +152,7 @@ impl Page {
             focus: at.unwrap_or(0),
             scroll: 0.0,
             free: false,
-            empty,
+            empty: empty.into(),
         }
     }
 
@@ -237,7 +238,16 @@ mod tests {
     fn page(tiles: usize, files: usize) -> Page {
         let mut cards: Vec<Card> = (0..tiles).map(|i| tile(&i.to_string(), "", Act::Open(PathBuf::new()), 0)).collect();
         cards.extend((0..files).map(|i| file_card(Path::new(&format!("/x/{i}.mkv")), &Store::default(), 1)));
-        Page { title: "t".into(), dir: None, sections: vec!["a".into(), "b".into()], cards, focus: 0, scroll: 0.0, free: false, empty: "" }
+        Page {
+            title: "t".into(),
+            dir: None,
+            sections: vec!["a".into(), "b".into()],
+            cards,
+            focus: 0,
+            scroll: 0.0,
+            free: false,
+            empty: String::new(),
+        }
     }
     #[test]
     fn arrows_reach_every_card_and_stay_on_screen() {

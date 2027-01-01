@@ -79,6 +79,42 @@ pub fn family(bytes: &[u8]) -> Option<String> {
     f.localized_strings(skrifa::string::StringId::FAMILY_NAME).english_or_first().map(|s| s.to_string())
 }
 
+/// Where a line may break: between words, and between any two Chinese or Japanese signs unless the second closes something.
+fn pieces(s: &str) -> Vec<(bool, &str)> {
+    let wide = |c: char| matches!(c, '\u{2E80}'..='\u{9FFF}' | '\u{FF00}'..='\u{FFEF}');
+    let mut out = Vec::new();
+    for word in s.split_whitespace() {
+        let (mut from, mut last, mut gap) = (0, ' ', true);
+        for (i, c) in word.char_indices() {
+            if i > 0
+                && (wide(c) || wide(last))
+                && !"。、，．！？：；）」』ー…ょゃゅっァィゥェォャュョッ".contains(c)
+                && !"（「『".contains(last)
+            {
+                out.push((gap, &word[from..i]));
+                (from, gap) = (i, false);
+            }
+            last = c;
+        }
+        out.push((gap, &word[from..]));
+    }
+    out
+}
+/// Width of a letter that comes from one of Windows' own fonts, in ems.
+fn guess(c: char) -> f32 {
+    match c {
+        // Vowel signs sit on the letter before them.
+        '\u{200B}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}'
+        | '\u{0941}'..='\u{0948}'
+        | '\u{094D}'
+        | '\u{0900}'..='\u{0902}'
+        | '\u{064B}'..='\u{065F}' => 0.0,
+        '\u{1100}'..='\u{11FF}' | '\u{2E80}'..='\u{D7AF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF00}'..='\u{FF60}' => 1.0,
+        _ => 0.62,
+    }
+}
+
 pub struct Fonts {
     reg: FontRef<'static>,
     semi: FontRef<'static>,
@@ -90,15 +126,15 @@ impl Fonts {
     pub fn width(&self, s: &str, size: f32, w: W) -> f32 {
         let f = if w == W::Reg { &self.reg } else { &self.semi };
         let (map, metrics) = (f.charmap(), f.glyph_metrics(Size::unscaled(), LocationRef::default()));
-        let adv = |c: char| map.map(c).and_then(|g| metrics.advance_width(g)).map_or(0.62, |a| a / 1000.0);
+        let adv = |c: char| map.map(c).and_then(|g| metrics.advance_width(g)).map_or_else(|| guess(c), |a| a / 1000.0);
         s.chars().map(adv).sum::<f32>() * size
     }
     /// Break into lines of at most `max`. What doesn't fit in `lines` lines ends with an ellipsis.
     pub fn wrap(&self, s: &str, size: f32, w: W, max: f32, lines: usize) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let mut line = String::new();
-        for word in s.split_whitespace() {
-            let longer = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        for (gap, word) in pieces(s) {
+            let longer = if line.is_empty() { word.to_string() } else { format!("{line}{}{word}", if gap { " " } else { "" }) };
             if line.is_empty() || self.width(&longer, size, w) <= max {
                 line = longer;
             } else if out.len() + 1 >= lines {
@@ -125,7 +161,7 @@ impl Fonts {
         let (map, metrics) = (f.charmap(), f.glyph_metrics(Size::unscaled(), LocationRef::default()));
         let (mut used, mut end) = (size, 0);
         for (i, c) in s.char_indices() {
-            used += map.map(c).and_then(|g| metrics.advance_width(g)).map_or(0.62, |a| a / 1000.0) * size;
+            used += map.map(c).and_then(|g| metrics.advance_width(g)).map_or_else(|| guess(c), |a| a / 1000.0) * size;
             if used > max {
                 break;
             }
@@ -141,16 +177,25 @@ pub struct Draw<'a> {
     /// Applied to everything drawn, for fades.
     pub alpha: f32,
     clip: String,
+    /// Width of the view while drawing for a language written from right to left: left and right change places.
+    pub mirror: Option<f32>,
+}
+/// The same place seen in a mirror as wide as the view.
+pub fn flip(r: Rect, w: Option<f32>) -> Rect {
+    w.map_or(r, |w| Rect::new(w - r.x - r.w, r.y, r.w, r.h))
 }
 fn bgr(c: u32) -> u32 {
     (c & 0xFF) << 16 | (c & 0xFF00) | c >> 16
 }
 impl<'a> Draw<'a> {
     pub fn new(fonts: &'a Fonts) -> Draw<'a> {
-        Draw { out: String::new(), fonts, alpha: 1.0, clip: String::new() }
+        Draw { out: String::new(), fonts, alpha: 1.0, clip: String::new(), mirror: None }
     }
     pub fn clip(&mut self, r: Option<Rect>) {
-        self.clip = r.map(|r| format!("\\clip({:.0},{:.0},{:.0},{:.0})", r.x, r.y, r.x + r.w, r.y + r.h)).unwrap_or_default();
+        self.clip = r
+            .map(|r| flip(r, self.mirror))
+            .map(|r| format!("\\clip({:.0},{:.0},{:.0},{:.0})", r.x, r.y, r.x + r.w, r.y + r.h))
+            .unwrap_or_default();
     }
     fn head(&mut self, an: u8, x: f32, y: f32, color: u32, a: f32) {
         let a = 255 - ((a * self.alpha).clamp(0.0, 1.0) * 255.0) as u8;
@@ -165,11 +210,12 @@ impl<'a> Draw<'a> {
     }
     pub fn round(&mut self, r: Rect, rad: f32, color: u32, a: f32) {
         if r.w > 0.0 && r.h > 0.0 {
-            self.shape(color, a, &outline(r, rad, true));
+            self.shape(color, a, &outline(flip(r, self.mirror), rad, true));
         }
     }
     /// A ring of thickness `t` whose inner edge is `r`.
     pub fn ring(&mut self, r: Rect, rad: f32, t: f32, color: u32) {
+        let r = flip(r, self.mirror);
         let p = outline(r.grow(t), rad + t, true) + &outline(r, rad, false);
         self.shape(color, 1.0, &p);
     }
@@ -187,14 +233,23 @@ impl<'a> Draw<'a> {
     }
     /// Text in any installed or bundled font.
     pub fn text_in(&mut self, name: &str, x: f32, cy: f32, size: f32, color: u32, al: Al, s: &str) {
+        let x = self.mirror.map_or(x, |w| w - x);
         let an = match al {
-            Al::Left => 4,
             Al::Center => 5,
-            Al::Right => 6,
+            Al::Left if self.mirror.is_none() => 4,
+            Al::Right if self.mirror.is_some() => 4,
+            _ => 6,
         };
         self.head(an, x, cy + size * 0.05, color, 1.0);
         let name = name.replace(['{', '}', '\\'], "");
         let _ = write!(self.out, "\\q2\\b0\\fn{name}\\fs{:.1}}}", size * LINE_EM);
+        // A line with words from both directions reads from the side its language starts on, one part after the other.
+        let both;
+        let mut s = s;
+        if self.mirror.is_some() && s.chars().any(|c| matches!(c, '\u{590}'..='\u{8FF}')) {
+            both = format!("\u{200F}{}", s.replace(" · ", "\u{200F} · \u{200F}"));
+            s = &both;
+        }
         for c in s.chars() {
             match c {
                 // Keep file names from being read as styling commands.
@@ -207,13 +262,26 @@ impl<'a> Draw<'a> {
         self.out.push('\n');
     }
     pub fn icon(&mut self, i: &str, cx: f32, cy: f32, size: f32, color: u32) {
+        let cx = self.mirror.map_or(cx, |w| w - cx);
+        // Only arrows that point along the text turn around. Play and skip point the same way everywhere.
+        let turn = self.mirror.is_some() && [icon::BACK, icon::LESS, icon::MORE].contains(&i);
         let (k, ox, oy) = (size / 24.0, cx - size / 2.0, cy - size / 2.0);
         let mut path = String::new();
         let mut x = true;
         for t in i.split_ascii_whitespace() {
             match t.parse::<f32>() {
                 Ok(n) => {
-                    let _ = write!(path, "{:.2} ", if x { ox + n * k } else { oy + n * k });
+                    let _ = write!(
+                        path,
+                        "{:.2} ",
+                        if !x {
+                            oy + n * k
+                        } else if turn {
+                            ox + size - n * k
+                        } else {
+                            ox + n * k
+                        }
+                    );
                     x = !x;
                 }
                 Err(_) => {
@@ -292,6 +360,11 @@ pub mod icon {
     pub const MINIMISE: &str = "m 5 11 l 19 11 l 19 13 l 5 13";
     pub const WINDOW: &str = "m 5 5 l 19 5 l 19 19 l 5 19 m 7 7 l 7 17 l 17 17 l 17 7";
     pub const BACK: &str = "m 11 4.5 l 12.5 6 l 7.5 11 l 20 11 l 20 13 l 7.5 13 l 12.5 18 l 11 19.5 l 3.5 12";
+    /// One choice back, one choice on.
+    pub const LESS: &str = "m 14.5 5.5 l 16 7 l 11 12 l 16 17 l 14.5 18.5 l 8 12";
+    pub const MORE: &str = "m 9.5 5.5 l 16 12 l 9.5 18.5 l 8 17 l 13 12 l 8 7";
+    pub const MINUS: &str = "m 5 11 l 19 11 l 19 13 l 5 13";
+    pub const PLUS: &str = "m 11 5 l 13 5 l 13 11 l 19 11 l 19 13 l 13 13 l 13 19 l 11 19 l 11 13 l 5 13 l 5 11 l 11 11";
     pub const INFO: &str = "m 12 2 b 17.5 2 22 6.5 22 12 b 22 17.5 17.5 22 12 22 b 6.5 22 2 17.5 2 12 b 2 6.5 6.5 2 12 2 m 12 4 b 7.6 4 4 7.6 4 12 b 4 16.4 7.6 20 12 20 b 16.4 20 20 16.4 20 12 b 20 7.6 16.4 4 12 4 m 10.9 6.8 l 13.1 6.8 l 13.1 9 l 10.9 9 m 10.9 10.6 l 13.1 10.6 l 13.1 17.4 l 10.9 17.4";
     pub const LIST: &str = "m 3 4 l 21 4 l 21 7 l 3 7 m 3 10 l 21 10 l 21 13 l 3 13 m 3 16 l 12 16 l 12 19 l 3 19 m 15 15 l 21 18 l 15 21";
     pub const SUBS: &str = "m 2 4 l 22 4 l 22 20 l 2 20 m 5 14 l 5 16 l 13 16 l 13 14 m 15 14 l 15 16 l 19 16 l 19 14 m 5 10 l 5 12 l 9 12 l 9 10 m 11 10 l 11 12 l 19 12 l 19 10";

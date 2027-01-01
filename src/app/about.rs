@@ -67,7 +67,7 @@ impl About {
     }
 }
 fn row(id: RowId, label: impl Into<String>, value: impl Into<String>) -> Row {
-    Row { id, label: label.into(), value: value.into(), step: false, on: false }
+    Row { id, label: label.into(), value: value.into(), how: How::Plain, on: false }
 }
 fn list(v: &[String]) -> String {
     v.join(", ")
@@ -222,11 +222,11 @@ impl App {
     pub(super) fn about_title(&self, k: PanelKind) -> String {
         let a = &self.about;
         match k {
-            PanelKind::About => a.info.as_ref().map_or("What is this?".into(), |i| i.title.clone()),
+            PanelKind::About => a.info.as_ref().map_or(tr("What is this?").into(), |i| i.title.clone()),
             PanelKind::Person => a.who.as_ref().map_or(String::new(), |w| w.1.name.clone()),
-            PanelKind::Tropes => "Tropes".into(),
+            PanelKind::Tropes => tr("Tropes").into(),
             PanelKind::Trope => a.trope().map_or(String::new(), |t| t.name.clone()),
-            PanelKind::Matches => "Which one is it?".into(),
+            PanelKind::Matches => tr("Which one is it?").into(),
             _ => String::new(),
         }
     }
@@ -245,15 +245,19 @@ impl App {
             (PanelKind::About, Some(i)) => {
                 let mut v = Vec::new();
                 if self.type_.wrap(i.plot(), 24.0, W::Reg, self.panel_width() - 88.0, STORY + 1).len() > STORY {
-                    v.push(row(RowId::Story, if a.full { "Show less" } else { "Read it all" }, ""));
+                    v.push(row(RowId::Story, if a.full { tr("Show less") } else { tr("Read it all") }, ""));
                 }
                 v.extend(i.people().enumerate().map(|(n, p)| row(RowId::Who(n), &p.name, &p.role)));
-                v.push(row(RowId::TropesOpen, "Tropes", ""));
+                v.push(row(RowId::TropesOpen, tr("Tropes"), ""));
                 if i.imdb.is_some() {
-                    v.push(row(RowId::Web(Web::Imdb), "Open on IMDb", ""));
+                    v.push(row(RowId::Web(Web::Imdb), trf("Open on {}", &[&"IMDb"]), ""));
                 }
-                v.push(row(RowId::Web(Web::Source), if i.is_film() { "Open on Wikipedia" } else { "Open on TVmaze" }, "CC BY-SA 4.0"));
-                v.push(row(RowId::Matches, "Not this one?", ""));
+                v.push(row(
+                    RowId::Web(Web::Source),
+                    trf("Open on {}", &[&if i.is_film() { "Wikipedia" } else { "TVmaze" }]),
+                    "CC BY-SA 4.0",
+                ));
+                v.push(row(RowId::Matches, tr("Not this one?"), ""));
                 v
             }
             (PanelKind::About, None) | (PanelKind::Matches, _) => self.match_rows(),
@@ -268,20 +272,20 @@ impl App {
                 if let Some((_, Ok(t))) = &a.tropes {
                     v.extend(t.items.iter().enumerate().map(|(n, t)| row(RowId::Trope(n), &t.name, "")));
                     if !v.is_empty() {
-                        v.push(row(RowId::Web(Web::TropeList), "Open on All The Tropes", ""));
+                        v.push(row(RowId::Web(Web::TropeList), trf("Open on {}", &[&"All The Tropes"]), ""));
                     }
                 }
                 if i.tvtropes.is_some() {
-                    v.push(row(RowId::Web(Web::TvTropes), "Open on TV Tropes", ""));
+                    v.push(row(RowId::Web(Web::TvTropes), trf("Open on {}", &[&"TV Tropes"]), ""));
                 }
                 v
             }
             (PanelKind::Trope, _) => {
                 let mut v = Vec::new();
                 if !a.revealed && a.trope().is_some_and(|t| !t.example.is_empty()) {
-                    v.push(row(RowId::Reveal, "Show how it's used here", "Spoilers"));
+                    v.push(row(RowId::Reveal, tr("Show how it's used here"), tr("Spoilers")));
                 }
-                v.push(row(RowId::Web(Web::TropePage), "Open on All The Tropes", ""));
+                v.push(row(RowId::Web(Web::TropePage), trf("Open on {}", &[&"All The Tropes"]), ""));
                 v
             }
             _ => vec![],
@@ -382,8 +386,8 @@ impl App {
                 let facts = [
                     i.year.map(|y| y.to_string()),
                     Some(list(&i.genres)).filter(|s| !s.is_empty()),
-                    i.minutes.map(|m| format!("{m} min")),
-                    i.rating.map(|r| format!("{r:.1} of 10")),
+                    i.minutes.map(|m| trf("{} min", &[&m])),
+                    i.rating.map(|r| trf("{} of 10", &[&format!("{r:.1}")])),
                 ];
                 put(&mut y, &facts.into_iter().flatten().collect::<Vec<_>>().join(" · "), 22.0, W::Reg, draw::MID, 2);
                 y += 6.0;
@@ -392,7 +396,7 @@ impl App {
                 if !i.by.is_empty() {
                     put(
                         &mut y,
-                        &format!("{} {}", if i.is_film() { "Directed by" } else { "Created by" }, list(&i.by)),
+                        &if i.is_film() { trf("Directed by {}", &[&list(&i.by)]) } else { trf("Created by {}", &[&list(&i.by)]) },
                         22.0,
                         W::Reg,
                         draw::MID,
@@ -400,16 +404,16 @@ impl App {
                     );
                 }
                 if !i.places.is_empty() {
-                    put(&mut y, &format!("Set in {}", list(&i.places)), 22.0, W::Reg, draw::MID, 1);
+                    put(&mut y, &trf("Set in {}", &[&list(&i.places)]), 22.0, W::Reg, draw::MID, 1);
                 }
                 y + 4.0
             }
             (PanelKind::About, None) => {
                 let s = match &a.why {
-                    _ if a.busy => "Looking it up…",
+                    _ if a.busy => tr("Looking it up…"),
                     Some(Why::Offline(e)) => e.as_str(),
-                    _ if self.match_rows().is_empty() => "Nothing known about a film or show with this name.",
-                    _ => "Not certain from the name alone. Pick it once and JFP remembers.",
+                    _ if self.match_rows().is_empty() => tr("Nothing known about a movie or show with this name."),
+                    _ => tr("Not certain from the name alone. Pick it once and JFP remembers."),
                 };
                 put(&mut y, s, 24.0, W::Reg, draw::MID, 4);
                 y + 8.0
@@ -417,13 +421,13 @@ impl App {
             (PanelKind::Person, _) => {
                 let Some((_, p, known)) = &a.who else { return (all, y) };
                 if !p.role.is_empty() {
-                    put(&mut y, &format!("Plays {}", p.role), 24.0, W::Reg, draw::MID, 2);
+                    put(&mut y, &trf("Plays {}", &[&p.role]), 24.0, W::Reg, draw::MID, 2);
                 }
                 let s = match known {
-                    None => "Looking for more…",
+                    None => tr("Looking for more…"),
                     Some(Err(e)) => e.as_str(),
-                    Some(Ok(l)) if l.is_empty() => "Nothing else known.",
-                    Some(Ok(_)) => "Also in",
+                    Some(Ok(l)) if l.is_empty() => tr("Nothing else known."),
+                    Some(Ok(_)) => tr("Also in"),
                 };
                 y += 8.0;
                 put(&mut y, s, 24.0, W::Semi, draw::HI, 2);
@@ -431,28 +435,33 @@ impl App {
             }
             (PanelKind::Tropes, Some(i)) => {
                 let s = match &a.tropes {
-                    None => "Looking for tropes…".to_string(),
+                    None => tr("Looking for tropes…").to_string(),
                     Some((_, Err(e))) => format!("{e}."),
-                    Some((_, Ok(t))) if t.items.is_empty() => "All The Tropes has no list for this one.".into(),
-                    Some((_, Ok(t))) => format!("{} of them. The names alone can give things away.", t.items.len()),
+                    Some((_, Ok(t))) if t.items.is_empty() => tr("All The Tropes has no list for this one.").into(),
+                    Some((_, Ok(t))) => trf("{} of them. The names alone can give things away.", &[&t.items.len()]),
                 };
                 put(&mut y, &s, 24.0, W::Reg, draw::MID, 4);
                 let none = !matches!(&a.tropes, Some((_, Ok(t))) if !t.items.is_empty());
                 if none && !i.themes.is_empty() {
                     y += 8.0;
-                    put(&mut y, "What it's about", 24.0, W::Semi, draw::HI, 1);
+                    put(&mut y, tr("What it's about"), 24.0, W::Semi, draw::HI, 1);
                     put(&mut y, &list(&i.themes), 24.0, W::Reg, draw::HI, 6);
                 }
                 y + 8.0
             }
             (PanelKind::Trope, _) => {
                 let Some(t) = a.trope() else { return (all, y) };
-                let m =
-                    a.meanings.get(&t.page).map_or("Looking it up…", |m| if m.is_empty() { "No short explanation." } else { m.as_str() });
+                let m = a.meanings.get(&t.page).map_or(tr("Looking it up…"), |m| {
+                    if m.is_empty() {
+                        tr("No short explanation.")
+                    } else {
+                        m.as_str()
+                    }
+                });
                 put(&mut y, m, 24.0, W::Reg, draw::HI, 999);
                 if a.revealed && !t.example.is_empty() {
                     y += 12.0;
-                    put(&mut y, "Here", 24.0, W::Semi, draw::HI, 1);
+                    put(&mut y, tr("Here"), 24.0, W::Semi, draw::HI, 1);
                     put(&mut y, &t.example, 24.0, W::Reg, draw::HI, 999);
                 }
                 put(&mut y, "Text: All The Tropes, CC BY-SA 4.0", 20.0, W::Reg, draw::MID, 1);
@@ -460,10 +469,10 @@ impl App {
             }
             (PanelKind::Matches, _) => {
                 let s = match &a.matches {
-                    None => "Looking for similar names…",
+                    None => tr("Looking for similar names…"),
                     Some(Err(e)) => e.as_str(),
-                    Some(Ok(m)) if m.is_empty() => "Nothing with a similar name.",
-                    Some(Ok(_)) => "Pick it once and JFP remembers.",
+                    Some(Ok(m)) if m.is_empty() => tr("Nothing with a similar name."),
+                    Some(Ok(_)) => tr("Pick it once and JFP remembers."),
                 };
                 put(&mut y, s, 24.0, W::Reg, draw::MID, 3);
                 y + 8.0

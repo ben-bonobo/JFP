@@ -42,7 +42,7 @@ CI runs all of it, plus the installer, on every pull request. `main` only takes 
 JFP --script "expect time-pos > 1; key DOWN; wait 0.5; shot controls.png; quit" film.mkv
 ```
 
-Steps: `wait <s>` · `key <name>` · `mouse <x> <y>` (0 to 1) · `click` · `open <path>` · `expect <mpv property> <==|>|<|has> <value>` · `shot <file.png>` · `quit`. A failed `expect` exits with 1 after 20 seconds.
+Steps: `wait <s>` · `key <name>` · `mouse <x> <y>` (0 to 1) · `click` · `open <path>` · `expect <mpv property> <==|>|<|has> <value>` · `shot <file.png>` · `show <mpv property>` · `do <mpv command>` · `subtitle-settings` · `quit`. A failed `expect` exits with 1 after 20 seconds.
 
 ## Code
 
@@ -53,6 +53,15 @@ Steps: `wait <s>` · `key <name>` · `mouse <x> <y>` (0 to 1) · `click` · `ope
 - Interface: [docs/DESIGN.md](docs/DESIGN.md). Include a screenshot at 1920×1080 and a small window.
 - Text on screen: short, sentence case, no jargon. It is read from three metres.
 - Test media must be your own or freely licensed.
+
+## Translations
+
+Each language is one file in [`assets/lang`](assets/lang), with one `English = Translation` per line. Corrections by native speakers are the most useful thing you can send: edit the line on GitHub and open a pull request.
+
+- Keep `{}` where a name or a number goes, and keep names such as JFP and OpenSubtitles.
+- Short beats literal: it is read from three metres. Talk to one person, politely or plainly as films do in your language.
+- A new language: copy a file, translate the right side, add one line to `ALL` in [`src/lang.rs`](src/lang.rs). `cargo test` tells you what is missing.
+- New text in the code goes through `tr("…")` or `trf("… {}", &[…])`, and into every file.
 
 ## Release (maintainers)
 

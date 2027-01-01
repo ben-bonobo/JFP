@@ -50,8 +50,45 @@ pub fn lang_code(token: &str) -> Option<&'static str> {
 pub fn codes() -> Vec<&'static str> {
     LANGS.iter().map(|l| l.0).collect()
 }
+/// What speakers call their language, in the order of `LANGS`.
+const OWN: [&str; LANGS.len()] = [
+    "עברית",
+    "English",
+    "العربية",
+    "Русский",
+    "Español",
+    "Français",
+    "Deutsch",
+    "Italiano",
+    "Português",
+    "Nederlands",
+    "Polski",
+    "Українська",
+    "Türkçe",
+    "Ελληνικά",
+    "Română",
+    "Magyar",
+    "Čeština",
+    "Svenska",
+    "Norsk",
+    "Dansk",
+    "Suomi",
+    "日本語",
+    "한국어",
+    "中文",
+    "हिन्दी",
+    "ไทย",
+    "Tiếng Việt",
+    "Bahasa Indonesia",
+    "فارسی",
+    "Български",
+    "Hrvatski",
+    "Српски",
+];
+/// English names in English, and each language's own name everywhere else.
 pub fn lang_name(code: &str) -> String {
     match lang_code(code) {
+        Some(c) if crate::lang::now().code != "en" => LANGS.iter().position(|l| l.0 == c).map_or(String::new(), |i| OWN[i].into()),
         Some(c) => LANGS.iter().find(|l| l.0 == c).map(|l| l.1.to_string()).unwrap_or_default(),
         None => code.to_string(),
     }
