@@ -9,6 +9,8 @@ JFP is GPL-3.0-or-later. `JFP.exe` contains:
 | Subtitle fonts, unchanged from [Google Fonts](https://fonts.google.com): Heebo, Assistant, Varela Round, Fredoka, Miriam Libre, Frank Ruhl Libre, Secular One, Suez One, Amatic SC | [OFL 1.1](assets/fonts/OFL.txt), with each copyright line | `assets/fonts` |
 | Rust crates | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, CDLA-Permissive | [Cargo.lock](Cargo.lock) lists each one; `cargo deny check licenses` verifies them on every change |
 
+JFP can show text from [TVmaze](https://www.tvmaze.com) (CC BY-SA 4.0), [Wikipedia](https://en.wikipedia.org) (CC BY-SA 4.0), [Wikidata](https://www.wikidata.org) (CC0) and [All The Tropes](https://allthetropes.org) (CC BY-SA 4.0), named and linked where it appears. It uses nothing from IMDb or TV Tropes, and only links to them.
+
 JFP can fetch subtitles from [OpenSubtitles.com](https://www.opensubtitles.com) through its public API. Its content belongs to its authors and its use follows its own terms.
 
 `JFP-Setup.exe` is made with [Inno Setup](https://jrsoftware.org/isinfo.php).

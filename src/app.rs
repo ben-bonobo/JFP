@@ -6,7 +6,7 @@ use crate::mpv::{Event, Mpv};
 use crate::queue::{Queue, Repeat, Source};
 use crate::store::Store;
 use crate::thumbs::{self, Done, Thumbs};
-use crate::{episodes, online, pad, paths, platform, subs, update};
+use crate::{episodes, info, online, pad, paths, platform, subs, update};
 use image::RgbImage;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+mod about;
 
 /// Keys JFP listens to. mpv drops names it does not know.
 const KEYS: &[&str] = &[
@@ -70,6 +72,7 @@ const KEYS: &[&str] = &[
     "l",
     "f",
     "h",
+    "i",
     "m",
     "n",
     "o",
@@ -94,6 +97,7 @@ enum Msg {
     Subs(PathBuf, Result<Option<(PathBuf, &'static str)>, String>, bool),
     /// The stream after this one exists.
     NextUrl(String, String),
+    Found(info::Found),
 }
 #[derive(Clone)]
 enum Upd {
@@ -112,8 +116,15 @@ enum PanelKind {
     Audio,
     Options,
     Settings,
-    /// "Subtitles are missing, look online?"
+    /// "Look things up online?"
     Ask,
+    /// What is playing: story, cast, tropes, and what else it could be.
+    About,
+    Story,
+    Person,
+    Tropes,
+    Trope,
+    Matches,
     List,
     Fonts,
     Looks,
@@ -130,6 +141,17 @@ enum RowId {
     Look(usize),
     HelpOpen,
     Key,
+    AboutOpen,
+    AboutOnline,
+    Story,
+    Who(usize),
+    Known(usize),
+    TropesOpen,
+    Trope(usize),
+    Reveal,
+    Matches,
+    Match(usize),
+    Web(about::Web),
     SubFont,
     SubColor,
     SubLook,
@@ -187,6 +209,7 @@ enum Btn {
     Vol,
     Fwd10,
     List,
+    Info,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
@@ -249,6 +272,7 @@ enum Offer {
 
 struct App {
     m: Arc<Mpv>,
+    about: about::About,
     fonts: Fonts,
     store: Store,
     tx: Sender<Msg>,
@@ -439,7 +463,15 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
         });
     }
     let t0 = Instant::now();
+    let desk = {
+        let (tx, wake) = (tx.clone(), wake.clone());
+        info::start(move |f| {
+            tx.send(Msg::Found(f)).ok();
+            wake();
+        })
+    };
     let mut a = App {
+        about: about::About::new(desk),
         fonts: Fonts::new(),
         pages: vec![],
         playing: false,
@@ -487,6 +519,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
         window_title: String::new(),
     };
     a.pages.push(Page::home(&a.store, None));
+    a.know_home();
     if a.store.prefs.fullscreen && !windowed {
         if let Some(s) = a.store.prefs.screen.filter(|s| *s < platform::screens() && platform::screens() > 1) {
             a.use_screen(s);
@@ -716,6 +749,7 @@ impl App {
                     }
                 }
             }
+            Msg::Found(f) => self.found(f),
             Msg::NextUrl(now, next) => {
                 let last = self.q.at + 1 == self.q.items.len();
                 if self.playing && last && self.q.now() == Some(&Source::Url(now)) {
@@ -967,7 +1001,7 @@ impl App {
             self.store.prefs.hinted = true;
             self.say("Press F1 for all shortcuts");
         }
-        self.hunt_subs(false);
+        self.look_online();
         self.find_next_url();
         let t = self.now.title.clone();
         self.set_title(&if t.is_empty() { "JFP".into() } else { format!("{t} - JFP") });
@@ -995,8 +1029,10 @@ impl App {
             None => String::new(),
         };
         let cover = !self.tracks("video").is_empty();
+        let video = self.now.kind == Some(Kind::Video);
+        let known = self.q.now().filter(|_| video).and_then(|s| info::cached(&s.key())).map(|i| i.headline());
         let n = &mut self.now;
-        n.title = if n.kind == Some(Kind::Audio) && !title.is_empty() { title } else { name };
+        n.title = if n.kind == Some(Kind::Audio) && !title.is_empty() { title } else { known.unwrap_or(name) };
         (n.artist, n.album, n.cover) = (artist, album, cover);
         self.dirty = true;
     }
@@ -1104,6 +1140,7 @@ impl App {
             p.focus = 0;
         }
         self.pages.push(p);
+        self.know_home();
         self.dirty = true;
     }
     fn jump(&mut self, d: isize) {
@@ -1248,7 +1285,7 @@ impl App {
 }
 
 /// The help screen: what, and the keys or moves that do it.
-const HELP: [(&str, &str); 24] = [
+const HELP: [(&str, &str); 25] = [
     ("Play or pause", "Space, click"),
     ("Back or forward 10 s", "Left Right, J L"),
     ("Back or forward 5 s", "Scroll on the film"),
@@ -1258,6 +1295,7 @@ const HELP: [(&str, &str); 24] = [
     ("Skip, or next episode", "Enter at the button"),
     ("Next or previous file", "N, H"),
     ("Episodes", "E"),
+    ("Story, cast and tropes", "I"),
     ("Next subtitles", "S"),
     ("Subtitles on or off", "V"),
     ("Subtitles earlier or later", "Z X"),
@@ -1410,10 +1448,7 @@ impl App {
             return;
         }
         if !asked && self.store.prefs.sub_online.is_none() {
-            self.m.set("pause", "yes");
-            self.panel = Some(Panel { kind: PanelKind::Ask, focus: 0 });
-            self.dirty = true;
-            return;
+            return self.ask_first();
         }
         let (tx, m) = (self.tx.clone(), Arc::downgrade(&self.m));
         std::thread::spawn(move || {
@@ -1721,6 +1756,9 @@ impl App {
             b.push(Btn::List);
         }
         if self.now.kind == Some(Kind::Video) {
+            b.push(Btn::Info);
+        }
+        if self.now.kind == Some(Kind::Video) {
             b.extend([Btn::Subs, Btn::Audio]);
         }
         b.extend([Btn::Options, Btn::Full]);
@@ -1739,6 +1777,7 @@ impl App {
             }
             Some(Btn::Fwd10) => self.seek(1.0),
             Some(Btn::List) => self.open_panel(PanelKind::List),
+            Some(Btn::Info) => self.open_about(),
             Some(Btn::Subs) => self.open_panel(PanelKind::Subs),
             Some(Btn::Audio) => self.open_panel(PanelKind::Audio),
             Some(Btn::Options) => self.open_panel(PanelKind::Options),
@@ -1800,6 +1839,7 @@ impl App {
             "ESC" | "STOP" => self.leave(),
             "FORWARD" | "l" => self.seek(1.0),
             "REWIND" | "j" => self.seek(-1.0),
+            "i" => self.open_about(),
             "e" if self.q.items.len() > 1 => self.open_panel(PanelKind::List),
             "n" | "NEXT" | "PGDWN" | "MBTN_FORWARD" => self.jump(1),
             "h" | "PREV" | "PGUP" => self.jump(-1),
@@ -1914,14 +1954,15 @@ impl App {
         self.store.save();
         // The two lists belong to the subtitle menu: go back to where they were opened.
         let parent = match from {
-            Some(PanelKind::Fonts) => Some(RowId::SubFont),
-            Some(PanelKind::Looks) => Some(RowId::SubLook),
-            _ => None,
+            Some(PanelKind::Fonts) => Some((PanelKind::Subs, RowId::SubFont)),
+            Some(PanelKind::Looks) => Some((PanelKind::Subs, RowId::SubLook)),
+            Some(k) => self.about_parent(k),
+            None => None,
         };
-        if let Some(row) = parent {
-            self.panel = Some(Panel { kind: PanelKind::Subs, focus: 0 });
+        if let Some((kind, row)) = parent {
+            self.panel = Some(Panel { kind, focus: 0 });
             let at = self.rows().iter().position(|r| r.id == row).unwrap_or(0);
-            self.panel = Some(Panel { kind: PanelKind::Subs, focus: at });
+            self.panel = Some(Panel { kind, focus: at });
             return;
         }
         if self.playing {
@@ -1939,7 +1980,7 @@ impl App {
             "LEFT" => self.act_row(-1),
             "RIGHT" => self.act_row(1),
             "ENTER" | "SPACE" => self.act_row(0),
-            "ESC" | "MBTN_RIGHT" | "o" | "s" => self.close_panel(),
+            "ESC" | "MBTN_RIGHT" | "o" | "s" | "i" => self.close_panel(),
             _ => {}
         }
         self.preview();
@@ -2023,15 +2064,14 @@ impl App {
                 }
             }
             PanelKind::Ask => {
-                pick(RowId::AskYes, "Always find them".into(), false);
+                pick(RowId::AskYes, "Always".into(), false);
                 pick(RowId::AskLater, "Not now".into(), false);
                 pick(RowId::AskNever, "Never".into(), false);
             }
-            _ => {}
+            k => v.extend(self.about_rows(k)),
         }
         let mut step = |id, label: &str, value: String| v.push(Row { id, label: label.into(), value, step: true, on: false });
         match kind {
-            PanelKind::Ask | PanelKind::List | PanelKind::Fonts | PanelKind::Looks | PanelKind::Help => {}
             PanelKind::Subs => {
                 step(RowId::SubSize, "Size", format!("{:.0}%", pr.sub_scale * 100.0));
                 step(RowId::SubFont, "Font", pr.sub_font.trim_end_matches(" Semibold").into());
@@ -2071,6 +2111,9 @@ impl App {
                 );
                 step(RowId::Shuffle, "Shuffle", on_off(self.q.shuffled()));
                 step(RowId::AutoNext, "Play the next file", on_off(pr.auto_next));
+                if self.now.kind == Some(Kind::Video) {
+                    v.push(Row { id: RowId::AboutOpen, label: "What is this?".into(), value: "I".into(), step: false, on: false });
+                }
                 v.push(Row { id: RowId::HelpOpen, label: "All shortcuts".into(), value: "F1".into(), step: false, on: false });
             }
             PanelKind::Settings => {
@@ -2086,6 +2129,12 @@ impl App {
                     None => "Ask me",
                 };
                 step(RowId::SubOnline, "Download missing subtitles", online.into());
+                let info = match pr.info_online {
+                    Some(true) => "On",
+                    Some(false) => "Off",
+                    None => "Ask me",
+                };
+                step(RowId::AboutOnline, "Look up films and shows", info.into());
                 step(RowId::SubSize, "Subtitle size", format!("{:.0}%", pr.sub_scale * 100.0));
                 step(RowId::Photo, "Time per photo", format!("{} s", pr.photo_secs));
                 if platform::screens() > 1 {
@@ -2110,6 +2159,7 @@ impl App {
                 push(RowId::HelpOpen, "All shortcuts".into(), "F1");
                 push(RowId::Info, format!("JFP {}", env!("CARGO_PKG_VERSION")), "Free software, GPL-3.0");
             }
+            _ => {}
         }
         v
     }
@@ -2141,15 +2191,16 @@ impl App {
                 self.hunt_subs(true);
             }
             RowId::AskYes | RowId::AskNever | RowId::AskLater => {
-                self.store.prefs.sub_online = match r.id {
-                    RowId::AskYes => Some(true),
-                    RowId::AskNever => Some(false),
-                    _ => None,
-                };
+                let yes = r.id == RowId::AskYes;
+                if r.id != RowId::AskLater {
+                    // One question for both. An earlier answer about subtitles stays.
+                    self.store.prefs.info_online = Some(yes);
+                    self.store.prefs.sub_online = self.store.prefs.sub_online.or(Some(yes));
+                }
                 self.close_panel();
                 self.m.set("pause", "no");
-                if r.id == RowId::AskYes {
-                    self.hunt_subs(false);
+                if yes {
+                    self.look_online();
                 }
             }
             RowId::Register => match platform::register() {
@@ -2171,6 +2222,7 @@ impl App {
             }
             RowId::Info | RowId::Key => {}
             RowId::HelpOpen => self.open_panel(PanelKind::Help),
+            id if self.about_act(id) => {}
             RowId::Font(_) | RowId::Look(_) => {
                 // A click lands here without passing over the row first.
                 self.preview();
@@ -2298,6 +2350,10 @@ impl App {
                 self.store.prefs.sub_langs = std::iter::once(first).chain((!c.is_empty()).then(|| c.to_string())).collect();
                 String::new()
             }
+            RowId::AboutOnline => {
+                self.store.prefs.info_online = Some(self.store.prefs.info_online != Some(true));
+                String::new()
+            }
             RowId::SubOnline => {
                 if online::key().is_none() {
                     let copied = self.m.get("clipboard/text").as_str().unwrap_or("").trim().to_string();
@@ -2375,7 +2431,7 @@ impl App {
         } else if self.playing {
             self.draw_player(&mut d, w, h, &mut slots);
         } else if self.panel.is_some() {
-            self.draw_panel(&mut d, w, h, true);
+            self.draw_panel(&mut d, w, h, true, &mut slots);
         } else {
             self.draw_page(&mut d, w, h, &mut slots);
         }
@@ -2528,17 +2584,31 @@ impl App {
             }
             slots.push(Slot { key, x: (w * s) as i32 - bw as i32, y: 0, w: bw, h: bh, skip: 0 });
         }
+        let known = self.home_info(&pic);
+        // With a story to tell, everything moves up a little.
+        let (title, y) = known.map_or((c.title.as_str(), 212.0), |i| (i.title.as_str(), 168.0));
         let (room, mut size) = (w * 0.52 - m, 60.0);
-        while size > 38.0 && d.fonts.width(&c.title, size, W::Semi) > room {
+        while size > 38.0 && d.fonts.width(title, size, W::Semi) > room {
             size -= 2.0;
         }
-        let t = d.fonts.cut(&c.title, size, W::Semi, room);
-        d.text(m, 212.0, size, W::Semi, draw::HI, Al::Left, &t);
-        d.text(m, 280.0, 28.0, W::Reg, draw::MID, Al::Left, &c.sub);
+        let t = d.fonts.cut(title, size, W::Semi, room);
+        d.text(m, y, size, W::Semi, draw::HI, Al::Left, &t);
+        let sub = match known.map(|i| (i.episode.as_ref(), i.year)) {
+            Some((Some(e), _)) if e.title.is_empty() => format!("S{} E{} · {}", e.season, e.number, c.sub),
+            Some((Some(e), _)) => format!("S{} E{} · {} · {}", e.season, e.number, e.title, c.sub),
+            Some((None, Some(year))) => format!("{year} · {}", c.sub),
+            _ => c.sub.clone(),
+        };
+        d.text(m, y + 62.0, 28.0, W::Reg, draw::MID, Al::Left, &d.fonts.cut(&sub, 28.0, W::Reg, room));
+        if let Some(i) = known {
+            for (n, l) in d.fonts.wrap(i.plot(), 22.0, W::Reg, w * 0.42 - m, 2).iter().enumerate() {
+                d.text(m, 274.0 + 32.0 * n as f32, 22.0, W::Reg, draw::HI, Al::Left, l);
+            }
+        }
         // The same yellow as the focus ring: OK does this.
-        let label = if c.progress > 0.0 { "Resume" } else { "Play" };
+        let label = if c.progress > 0.0 && c.sub.ends_with("left") { "Resume" } else { "Play" };
         let on = page.cards.get(page.focus).is_some_and(|f| f.pic.is_some());
-        let r = Rect::new(m, 322.0, d.fonts.width(label, 30.0, W::Semi) + 104.0, 68.0);
+        let r = Rect::new(m, if known.is_some() { 340.0 } else { 322.0 }, d.fonts.width(label, 30.0, W::Semi) + 104.0, 68.0);
         d.round(r, 12.0, if on { draw::ACCENT } else { draw::RAISED }, 1.0);
         let ink = if on { draw::BG } else { draw::HI };
         d.icon(icon::PLAY, r.x + 40.0, r.cy(), 28.0, ink);
@@ -2675,7 +2745,7 @@ impl App {
         }
         if self.panel.is_some() {
             slots.clear();
-            self.draw_panel(d, w, h, false);
+            self.draw_panel(d, w, h, false, slots);
         }
     }
 
@@ -2754,6 +2824,7 @@ impl App {
                 Btn::Back10 => (icon::BACK10, "Back 10 seconds"),
                 Btn::Fwd10 => (icon::FWD10, "Forward 10 seconds"),
                 Btn::List => (icon::LIST, if episodic { "Episodes" } else { "Up next" }),
+                Btn::Info => (icon::INFO, "What is this?"),
                 Btn::Subs => (icon::SUBS, "Subtitles"),
                 Btn::Audio => (icon::AUDIO, "Sound track"),
                 Btn::Vol => (if self.now.mute || self.now.volume < 1.0 { icon::MUTED } else { icon::VOLUME }, volume.as_str()),
@@ -2813,10 +2884,10 @@ impl App {
         let w = self.view().0;
         (w * 0.5).clamp(460.0, 640.0).min(w)
     }
-    fn draw_panel(&mut self, d: &mut Draw, w: f32, h: f32, page: bool) {
+    fn draw_panel(&mut self, d: &mut Draw, w: f32, h: f32, page: bool, slots: &mut Vec<Slot>) {
         let rows = self.rows();
         let Some(p) = &self.panel else { return };
-        let p_kind = p.kind;
+        let (p_kind, focus) = (p.kind, p.focus);
         let faces = (p_kind == PanelKind::Fonts).then(style::fonts);
         let m = self.margin();
         let pw = if page { (w - 2.0 * m).min(980.0) } else { self.panel_width() };
@@ -2828,39 +2899,49 @@ impl App {
             d.rect(Rect::new(x, 0.0, pw, h), draw::SURFACE, 1.0);
         }
         let (ix, iw) = if page { (x, pw) } else { (x + 24.0, pw - 48.0) };
-        let ask = format!("Find {} subtitles?", self.missing_subs().first().map_or("missing".into(), |l| subs::lang_name(l)));
-        let title = match p.kind {
+        let mut about_title = None;
+        let title = match p_kind {
             PanelKind::Subs => "Subtitles",
             PanelKind::Audio => "Sound",
             PanelKind::Options => "Options",
             PanelKind::Settings => "Settings",
-            PanelKind::Ask => ask.as_str(),
+            PanelKind::Ask => "Look things up online?",
             PanelKind::List if self.episodic() => "Episodes",
             PanelKind::List => "Up next",
             PanelKind::Fonts => "Subtitle font",
             PanelKind::Looks => "Subtitle style",
             PanelKind::Help => "Shortcuts",
+            k => about_title.get_or_insert_with(|| self.about_title(k)).as_str(),
         };
-        d.text(ix + if page { 0.0 } else { 20.0 }, 72.0, if page { 44.0 } else { 36.0 }, W::Semi, draw::HI, Al::Left, title);
+        let title = d.fonts.cut(title, if page { 44.0 } else { 36.0 }, W::Semi, iw - 40.0);
+        d.text(ix + if page { 0.0 } else { 20.0 }, 72.0, if page { 44.0 } else { 36.0 }, W::Semi, draw::HI, Al::Left, &title);
         const RH: f32 = 66.0;
-        let top = 124.0;
+        let top = self.about_words(d, p_kind, ix + 20.0, iw - 40.0, h);
         let fit = (((h - top - 24.0) / RH) as usize).max(1);
-        let first = (p.focus + 2).saturating_sub(fit).min(rows.len().saturating_sub(fit));
+        let first = (focus + 2).saturating_sub(fit).min(rows.len().saturating_sub(fit));
         for (i, r) in rows.iter().enumerate().skip(first).take(fit) {
             let b = Rect::new(ix, top + (i - first) as f32 * RH, iw, RH - 6.0);
-            let on = i == p.focus;
+            let on = i == focus;
             if on {
                 d.round(b, 10.0, draw::RAISED, 1.0);
                 d.ring(b, 10.0, 3.0, draw::ACCENT);
             }
             let mut lx = b.x + 20.0;
-            if matches!(r.id, RowId::SubOff | RowId::Sub(_) | RowId::Aud(_) | RowId::Go(_) | RowId::Font(_) | RowId::Look(_)) {
+            if let RowId::Who(n) = r.id {
+                self.about_face(d, n, Rect::new(lx - 8.0, b.cy() - 25.0, 50.0, 50.0), slots);
+                lx += 58.0;
+            }
+            if matches!(
+                r.id,
+                RowId::SubOff | RowId::Sub(_) | RowId::Aud(_) | RowId::Go(_) | RowId::Font(_) | RowId::Look(_) | RowId::Match(_)
+            ) {
                 if r.on {
                     d.icon(if matches!(r.id, RowId::Go(_)) { icon::PLAY } else { icon::CHECK }, lx + 12.0, b.cy(), 26.0, draw::PURPLE);
                 }
                 lx += 40.0;
             }
             let val = if r.step && on { format!("‹  {}  ›", r.value) } else { r.value.clone() };
+            let val = d.fonts.cut(&val, 26.0, W::Reg, (b.w - 60.0) * if matches!(r.id, RowId::Who(_)) { 0.42 } else { 0.6 });
             let vw = d.fonts.width(&val, 26.0, W::Reg);
             let label = d.fonts.cut(&r.label, 26.0, W::Semi, b.x + b.w - lx - vw - 40.0);
             let ink = if on || r.on { draw::HI } else { draw::MID };
@@ -2875,10 +2956,12 @@ impl App {
         if p_kind == PanelKind::Ask {
             let y = top + RH * rows.len() as f32 + 40.0;
             let note = [
-                "This video has none in your language.",
-                "JFP would ask OpenSubtitles.com, sending the",
-                "video's name and a fingerprint of the file.",
-                "You can change this in Settings.",
+                "Story, cast and tropes of what you watch,",
+                "and subtitles when a video has none for you.",
+                "JFP sends its name to TVmaze, Wikipedia and",
+                "All The Tropes. For subtitles, OpenSubtitles",
+                "also gets a fingerprint of the file.",
+                "Change it any time in Settings.",
             ];
             for (i, line) in note.iter().enumerate() {
                 d.text(ix + 20.0, y + 34.0 * i as f32, 22.0, W::Reg, draw::MID, Al::Left, line);

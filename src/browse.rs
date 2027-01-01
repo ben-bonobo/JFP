@@ -88,6 +88,7 @@ impl Page {
                 let mut c = file_card(&p, store, s);
                 c.sub = match item {
                     Some(i) => format!("{} left", crate::app::clock((i.dur - i.pos).max(0.0))),
+                    None if store.get(&p).is_some_and(|i| !i.done) => "Just started".into(),
                     None => "Next episode".into(),
                 };
                 cards.push(c);

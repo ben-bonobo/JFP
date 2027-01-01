@@ -28,6 +28,8 @@ pub struct Prefs {
     pub auto_update: bool,
     /// Download missing subtitles. None: not asked yet.
     pub sub_online: Option<bool>,
+    /// Look up films and shows. None: not asked yet.
+    pub info_online: Option<bool>,
     pub last_check: i64,
     /// Display to open on, for a PC with a desk monitor and a TV.
     pub screen: Option<usize>,
@@ -51,6 +53,7 @@ impl Default for Prefs {
             photo_secs: 6,
             auto_update: true,
             sub_online: None,
+            info_online: None,
             last_check: 0,
             screen: None,
         }

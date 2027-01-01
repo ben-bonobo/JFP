@@ -47,14 +47,15 @@ pub fn stream_agent() -> ureq::Agent {
 }
 /// For everything JFP asks by itself: HTTPS only.
 pub fn agent() -> ureq::Agent {
-    client(!(cfg!(debug_assertions) && std::env::var_os("JFP_TEST_SUBS_API").is_some()))
+    client(!(cfg!(debug_assertions) && ["JFP_TEST_SUBS_API", "JFP_TEST_INFO"].iter().any(|k| std::env::var_os(k).is_some())))
 }
 fn client(https_only: bool) -> ureq::Agent {
     ureq::Agent::config_builder()
         .https_only(https_only)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(20)))
-        .user_agent(concat!("JFP/", env!("CARGO_PKG_VERSION")))
+        // The address is how services can reach whoever runs this, as Wikimedia asks.
+        .user_agent(concat!("JFP/", env!("CARGO_PKG_VERSION"), " (https://github.com/ben-bonobo/JFP)"))
         .build()
         .into()
 }

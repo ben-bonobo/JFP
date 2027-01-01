@@ -9,10 +9,12 @@ JFP has no account, no analytics, no advertising and no crash reporting. What yo
 | At start | `api.github.com` | A request for the latest release. GitHub sees your IP address and the JFP version | Settings → *Update by itself* |
 | When there is a new version | `github.com` and its download servers | A request for the new file | The same switch |
 | When a video has no subtitles in your language, **after you said yes once** | `api.opensubtitles.com` and its download servers | The title, season and episode, or the year, a fingerprint of the file (from its size and 128 KB of it) and your languages | Settings → *Download missing subtitles* |
+| When you play or continue a film or show whose name says what it is, **after you said yes once**; or when you press `I` | `api.tvmaze.com`, `static.tvmaze.com` (photos), `www.wikidata.org`, `en.wikipedia.org` | The title and year, season and episode, or an IMDb number | Settings → *Look up films and shows* |
+| When you open *Tropes* | `allthetropes.org`, `www.wikidata.org` | The title, and the tropes you open | Don't open it |
 | When you open a link | The address you opened | What any player sends to fetch a stream | Don't open it |
 | When that link is an episode | The same server | A question whether the next episode's address exists | Settings → *Play the next file* |
 
-Nothing else. Files are never uploaded. JFP asks before it looks up the first subtitle, and "Never" means never.
+Nothing else. Files are never uploaded. JFP asks before it looks up anything, and "Never" means never. A name like `Holiday in Rome.mp4` has no year or episode, so it is not sent anywhere unless you press `I`.
 
 ## What JFP stores
 
@@ -23,6 +25,7 @@ In `%LOCALAPPDATA%\JFP`, or in `JFP-data` next to the exe:
 | `state.json` | Your settings, and for videos and long recordings: path, position, date. Links are kept without the part after `?`, where passwords hide |
 | `thumbs` | Small pictures of files you browsed |
 | `subs` | Downloaded subtitles |
+| `info` | Stories, cast and photos that were looked up, and your choices |
 | `opensubtitles.key` | Your own key, if you added one |
 | `JFP.log` | Problems, with file names. Look through it before you attach it to an issue |
 | `engine`, `fonts` | Parts of the player, and fonts you added |
