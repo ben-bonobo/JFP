@@ -6,7 +6,10 @@ JFP is GPL-3.0-or-later. `JFP.exe` contains:
 |---|---|---|
 | mpv 0.42.0, as `libmpv-2.dll`, with FFmpeg, libplacebo, libass and the libraries they use | GPL-3.0 as built | [Binary used](https://github.com/mpv-player/mpv/releases/tag/v0.42.0), [mpv source](https://github.com/mpv-player/mpv/tree/v0.42.0), [build scripts with the exact versions of every library](https://github.com/mpv-player/mpv/tree/v0.42.0/ci) |
 | JFP Sans: [Rubik](https://github.com/googlefonts/rubik), fixed at two weights with even-width digits, renamed | [OFL 1.1](assets/fonts/OFL.txt) | `assets/fonts` |
+| Subtitle fonts, unchanged from [Google Fonts](https://fonts.google.com): Heebo, Assistant, Varela Round, Fredoka, Miriam Libre, Frank Ruhl Libre, Secular One, Suez One, Amatic SC | [OFL 1.1](assets/fonts/OFL.txt), with each copyright line | `assets/fonts` |
 | Rust crates | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, CDLA-Permissive | [Cargo.lock](Cargo.lock) lists each one; `cargo deny check licenses` verifies them on every change |
+
+JFP can fetch subtitles from [OpenSubtitles.com](https://www.opensubtitles.com) through its public API. Its content belongs to its authors and its use follows its own terms.
 
 `JFP-Setup.exe` is made with [Inno Setup](https://jrsoftware.org/isinfo.php).
 

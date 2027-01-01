@@ -5,8 +5,10 @@ mod app;
 mod browse;
 mod draw;
 mod engine;
+mod episodes;
 mod media;
 mod mpv;
+mod online;
 mod pad;
 mod paths;
 mod platform;
@@ -22,7 +24,7 @@ const HELP: &str = "JFP, a one-file media player
 
   JFP [file, folder or address]   play it (nothing: open the home screen)
   JFP --window [target]           start in a window instead of full screen
-  JFP --register                  add JFP to \"Open with\" and the folder menu, for this user
+  JFP --register                  make JFP the player for its file types, for this user
   JFP --unregister                remove that again; your media and settings stay
   JFP --update                    install the latest release over this copy
   JFP --version

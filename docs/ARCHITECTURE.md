@@ -11,6 +11,8 @@ flowchart LR
   App --> Draw["draw.rs<br>ASS shapes and text"] -->|overlay| MPV
   App --> Browse["browse.rs<br>pages and layout"]
   App --> Subs["subs.rs<br>find and pick"]
+  App --> Episodes["episodes.rs<br>what comes next"]
+  App <--> Online["online.rs<br>OpenSubtitles"]
   App --> Store["store.rs<br>state.json"]
   App <--> Thumbs["thumbs.rs<br>two silent mpv instances"]
   App <--> Update["update.rs<br>GitHub releases"]
@@ -25,6 +27,8 @@ flowchart LR
 | `browse.rs` | Home and folder pages: cards, layout, arrow keys | unit tests |
 | `draw.rs` | Palette, text metrics, icons, escaping | unit tests |
 | `media.rs` | File types, natural order, what belongs together | unit tests |
+| `episodes.rs` | Which episode this is; the next one in the folder, the next season or the next address; intro and credits chapters | unit tests |
+| `online.rs` | Search, choose and keep missing subtitles | unit tests |
 | `queue.rs` | Order, repeat, shuffle | unit tests |
 | `subs.rs` | Subtitle matching, language detection, choice | unit tests |
 | `store.rs` | Settings, resume, continue watching | unit tests |
@@ -39,5 +43,7 @@ flowchart LR
 - **The interface is ASS text on mpv's overlay.** Sharp at every size and composited by the same renderer as the video. Thumbnails are bitmaps on a layer above it, so nothing can be drawn over them: progress bars and ticks are baked in.
 - **JFP keeps the queue.** mpv only holds the current file and the next one. That is enough for gapless playback and keeps order, repeat and shuffle in tested code.
 - **Subtitles are attached before playback starts**, in mpv's `on_preloaded` hook, so the right track is there from the first frame.
+- **Updates are two steps.** The new version is downloaded, checked and prepared while you watch; it runs the next time JFP starts, or when you choose *Restart*. Playback is never interrupted.
+- **Windows keeps its own list of chosen players** and protects it. JFP registers itself, becomes the default where nothing was chosen, and opens Windows' page for the rest. It never forges the protected entry.
 - **libmpv is loaded at run time.** The same source runs with the packed engine on Windows and the system one on Linux.
 - **Design units.** Screens are laid out for 1080 lines and scaled. Small windows get a larger scale, so text never drops below a readable size.

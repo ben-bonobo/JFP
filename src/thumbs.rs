@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc::Sender, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-pub const W: u32 = 480;
-pub const H: u32 = 270;
+pub const W: u32 = 800;
+pub const H: u32 = 450;
 
 pub enum Done {
     /// Poster frame for a card; None when the file has no picture. Second value: length in seconds.
@@ -184,12 +184,12 @@ fn card(m: &Mpv, file: &Path) -> (Option<RgbImage>, f64) {
     (grab(m).map(|i| fit(i, kind == Some(Kind::Audio))), dur)
 }
 
-fn cache_name(file: &Path) -> String {
+pub fn cache_name(file: &Path) -> String {
     let meta = std::fs::metadata(file).ok();
     let time =
         meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     let mut h = Sha256::new();
-    h.update(format!("1|{}|{}|{time}", file.to_string_lossy(), meta.map_or(0, |m| m.len())));
+    h.update(format!("2|{}|{}|{time}", file.to_string_lossy(), meta.map_or(0, |m| m.len())));
     crate::update::hex(&h.finalize()[..12])
 }
 /// Cache file: 8 bytes of length in seconds, then a JPEG (or nothing for "no picture").

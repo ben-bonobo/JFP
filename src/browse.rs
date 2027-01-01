@@ -83,7 +83,7 @@ impl Page {
         let cont = store.continue_list(4);
         if !cont.is_empty() {
             let s = sections.len();
-            sections.push("Continue".into());
+            sections.push("Continue watching".into());
             for (p, item) in cont {
                 let mut c = file_card(&p, store, s);
                 c.sub = match item {
@@ -94,7 +94,7 @@ impl Page {
             }
         }
         let s = sections.len();
-        sections.push("Play from".into());
+        sections.push("Browse".into());
         for (name, p) in paths::places() {
             let i = match name.as_str() {
                 "Videos" => icon::FILM,
@@ -105,9 +105,9 @@ impl Page {
             };
             cards.push(tile(&name, i, Act::Open(p), s));
         }
-        sections.push("JFP".into());
+        sections.push("More".into());
         if let Some(v) = update {
-            cards.push(tile(&format!("Update to {v}"), icon::DOWN, Act::Update, s + 1));
+            cards.push(tile(v, icon::DOWN, Act::Update, s + 1));
         }
         cards.push(tile("Settings", icon::TUNE, Act::Settings, s + 1));
         cards.push(tile("Share JFP", icon::QR, Act::Share, s + 1));

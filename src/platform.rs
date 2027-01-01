@@ -97,11 +97,12 @@ pub fn screens() -> usize {
     1
 }
 #[cfg(windows)]
-pub use win::{front, move_to, register, registered, show_error, stamp_version, unregister};
+pub use win::{front, move_to, open_page, register, registered, show_error, stamp_version, unregister};
 #[cfg(not(windows))]
 mod other {
     pub fn front(_hwnd: i64) {}
     pub fn move_to(_hwnd: i64, _screen: usize) {}
+    pub fn open_page(_address: &str) {}
     pub fn register() -> Result<String, String> {
         Err("File types are registered on Windows only.".into())
     }
@@ -130,6 +131,10 @@ mod win {
     pub fn show_error(msg: &str) {
         // SAFETY: NUL-terminated strings, alive for the call.
         unsafe { MessageBoxW(std::ptr::null_mut(), wide(msg).as_ptr(), wide("JFP").as_ptr(), MB_ICONERROR) };
+    }
+    /// Open one of JFP's own fixed addresses in the browser or in Windows Settings.
+    pub fn open_page(address: &str) {
+        std::process::Command::new("explorer.exe").arg(address).spawn().ok();
     }
     pub fn monitors() -> Vec<RECT> {
         unsafe extern "system" fn each(_: HMONITOR, _: HDC, r: *mut RECT, out: LPARAM) -> i32 {
@@ -160,6 +165,9 @@ mod win {
         unsafe { SetWindowPos(hwnd as HWND, std::ptr::null_mut(), r.left + w / 4, r.top + h / 4, w, h, SWP_NOZORDER | SWP_NOACTIVATE) };
     }
 
+    /// Where a type's previous default is kept.
+    const BEFORE: &str = "JFP.before";
+
     /// Tell Windows what JFP can open, for this user only: "Open with", the folder menu, default apps.
     pub fn register() -> Result<String, String> {
         let e = |e: std::io::Error| e.to_string();
@@ -179,6 +187,15 @@ mod win {
             put(&format!(r"Software\Classes\.{x}\OpenWithProgids"), "JFP.Media", "")?;
             put(r"Software\JFP\Capabilities\FileAssociations", &format!(".{x}"), "JFP.Media")?;
             put(r"Software\Classes\Applications\JFP.exe\SupportedTypes", &format!(".{x}"), "")?;
+            // The default for types Windows has no protected choice for. What was there before is kept for `unregister`.
+            if !crate::media::SHARED_EXTS.contains(&x) {
+                let key = format!(r"Software\Classes\.{x}");
+                let old: String = hkcu.open_subkey(&key).and_then(|k| k.get_value("")).unwrap_or_default();
+                if old != "JFP.Media" {
+                    put(&key, BEFORE, &old)?;
+                    put(&key, "", "JFP.Media")?;
+                }
+            }
         }
         put(r"Software\RegisteredApplications", "JFP", r"Software\JFP\Capabilities")?;
         for k in [r"Software\Classes\Directory\shell\JFP", r"Software\Classes\Drive\shell\JFP"] {
@@ -205,6 +222,15 @@ mod win {
         for x in crate::media::all_exts() {
             if let Ok(k) = hkcu.open_subkey_with_flags(format!(r"Software\Classes\.{x}\OpenWithProgids"), KEY_SET_VALUE) {
                 k.delete_value("JFP.Media").ok();
+            }
+            if let Ok(k) = hkcu.open_subkey_with_flags(format!(r"Software\Classes\.{x}"), KEY_READ | KEY_WRITE) {
+                if k.get_value::<String, _>("").is_ok_and(|v| v == "JFP.Media") {
+                    match k.get_value::<String, _>(BEFORE) {
+                        Ok(old) if !old.is_empty() => k.set_value("", &old).ok(),
+                        _ => k.delete_value("").ok(),
+                    };
+                }
+                k.delete_value(BEFORE).ok();
             }
         }
         if let Ok(k) = hkcu.open_subkey_with_flags(r"Software\RegisteredApplications", KEY_SET_VALUE) {

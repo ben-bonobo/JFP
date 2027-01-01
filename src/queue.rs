@@ -20,6 +20,13 @@ impl Source {
             Source::Url(u) => u.clone(),
         }
     }
+    /// What to remember it by. Stream addresses lose their parameters, which often hold passwords.
+    pub fn key(&self) -> PathBuf {
+        match self {
+            Source::File(p) => p.clone(),
+            Source::Url(u) => PathBuf::from(decode(u.split(['?', '#']).next().unwrap_or(""))),
+        }
+    }
     pub fn path(&self) -> Option<&PathBuf> {
         if let Source::File(p) = self {
             Some(p)
@@ -27,6 +34,17 @@ impl Source {
             None
         }
     }
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub struct Queue {
@@ -112,6 +130,14 @@ mod tests {
         let mut q = Queue::default();
         q.load((0..n).map(|i| Source::Url(i.to_string())).collect(), at);
         q
+    }
+    #[test]
+    fn stream_keys_hold_no_secrets() {
+        assert_eq!(
+            Source::Url("https://h.example/My%20Show/S01E02.mkv?token=abc#t=1".into()).key(),
+            PathBuf::from("https://h.example/My Show/S01E02.mkv")
+        );
+        assert_eq!(Source::Url("https://h.example/100%.mkv".into()).key(), PathBuf::from("https://h.example/100%.mkv"));
     }
     #[test]
     fn order_and_repeat() {

@@ -26,6 +26,11 @@ const IMAGE: &[&str] = &[
 pub fn all_exts() -> impl Iterator<Item = &'static str> {
     VIDEO.iter().chain(AUDIO).chain(IMAGE).copied()
 }
+/// Extensions that mean something else to other programs (TypeScript, disc images, map data).
+/// JFP opens them, and is offered for them, but never makes itself their default.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const SHARED_EXTS: &[&str] = &["ts", "mts", "iso", "hdr", "exr", "dv", "au"];
+
 fn ext(p: &Path) -> String {
     p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
@@ -120,9 +125,13 @@ pub fn list(dir: &Path) -> std::io::Result<Listing> {
     Ok(l)
 }
 
-/// Opening a file plays its folder: same kind of media, natural order, starting at that file.
+/// Opening an episode plays its show, in order and across seasons. Anything else plays its folder:
+/// same kind of media, natural order, starting at that file.
 pub fn around(file: &Path) -> (Vec<PathBuf>, usize) {
     let k = kind(file);
+    if let Some(q) = (k == Some(Kind::Video)).then(|| crate::episodes::queue(file)).flatten() {
+        return q;
+    }
     let mut files = file
         .parent()
         .and_then(|d| list(d).ok())

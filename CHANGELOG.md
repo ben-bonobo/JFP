@@ -2,6 +2,35 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
+## 0.2.0
+
+Feels like streaming, looks like JFP.
+
+**Watching**
+- Skip intro, skip recap and next episode buttons, from the file's chapters
+- Episodes continue into the next season's folder, and links continue to the next episode's address
+- Episode list in the controls (`E`)
+- Downloads missing subtitles in your languages from OpenSubtitles, after asking once. Needs a free key for now, see the README
+- Updates itself at start, quietly, and runs the new version the next time
+
+**Look**
+- New icon, yellow and purple on a dark night purple, and a home screen with your last film on top
+- The shade behind the controls is smooth: no more stripes
+- Menus stand beside the film instead of covering it
+
+**Subtitles**
+- 11 built-in fonts, most with Hebrew, every font in Windows, and any font file you drop in the `fonts` folder
+- 10 styles, 7 colours, 5 heights and 3 sides, shown live on the film
+
+**Mouse**
+- Scrolling on the film goes back and forward; scrolling on the volume bar changes the volume
+- A volume control you can click, drag, scroll or reach with the arrows
+- The pointer hides after two seconds
+
+**Windows**
+- Installing makes JFP the player for its file types. Windows asks you to confirm types you already chose a player for. Removing JFP puts the old choices back
+- All shortcuts in one list: `F1`
+
 ## 0.1.1
 
 - "Continue" no longer offers an episode that could not be played

@@ -1,4 +1,13 @@
-Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+JFP Sans: Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+Amatic SC: Copyright 2015 The Amatic SC Project Authors (https://github.com/googlefonts/AmaticSC)
+Assistant: Copyright 2020 The Assistant Project Authors (https://github.com/hafontia/Assistant). Copyright 2010 The Source Sans Pro Authors (https://github.com/adobe-fonts/source-sans-pro), with Reserved Font Name 'Source'. Source is a trademark of Adobe Systems Incorporated in the United States and/or other countries.
+Frank Ruhl Libre: Copyright 2015 The Frank Ruhl Libre Project Authors (https://github.com/fontef/frankruhllibre)
+Fredoka: Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+Heebo: Copyright 2014 The Heebo Project Authors (https://github.com/OdedEzer/heebo)
+Miriam Libre: Copyright 2023 The Miriam Libre Project Authors (https://github.com/simoncozens/Miriam-Libre/)
+Secular One: Copyright 2016 The Secular One Project Authors (https://github.com/googlefonts/secular)
+Suez One: Copyright 2016 Michal Sahar. All rights reserved.
+Varela Round: Copyright 2023 The Varela Round Project Authors (https://github.com/alefalefalef/Varela-Round-Hebrew/), with Reserved Font Names 'Varela' and 'Varela Round'.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
