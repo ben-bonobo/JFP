@@ -23,7 +23,7 @@ Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
 
 > **"Windows protected your PC"?** The files are not signed with a paid certificate yet, so SmartScreen warns about them. You can [check that a download really came from this source code](#trust-and-security), then choose *More info → Run anyway*.
 
-<p align="center"><img src="docs/img/play.jpg" width="100%" alt="A film playing full screen with a timeline, a preview picture above it, and a row of simple controls"></p>
+<p align="center"><img src="docs/img/play.jpg" width="100%" alt="A film playing full screen with subtitles above a timeline and one row of controls"></p>
 
 ## What it does
 
