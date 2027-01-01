@@ -229,7 +229,10 @@ fn get(site: Site, rest: &str) -> Result<Option<Value>, String> {
             Err(SHUT.into())
         }
         Err(ureq::Error::StatusCode(429)) => Err(format!("{host} is busy, try again in a minute")),
-        Err(e) => Err(format!("{host} can't be reached ({e})")),
+        Err(e) => {
+            crate::log(&format!("{host}: {e}"));
+            Err(format!("No answer from {host}. Is the internet on?"))
+        }
     }
 }
 fn text(v: &Value) -> String {

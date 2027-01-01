@@ -93,6 +93,27 @@ impl Fonts {
         let adv = |c: char| map.map(c).and_then(|g| metrics.advance_width(g)).map_or(0.62, |a| a / 1000.0);
         s.chars().map(adv).sum::<f32>() * size
     }
+    /// Break into lines of at most `max`. What doesn't fit in `lines` lines ends with an ellipsis.
+    pub fn wrap(&self, s: &str, size: f32, w: W, max: f32, lines: usize) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut line = String::new();
+        let mut words = s.split_whitespace().peekable();
+        while let Some(word) = words.next() {
+            let longer = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            if line.is_empty() || self.width(&longer, size, w) <= max {
+                line = longer;
+            } else if out.len() + 1 >= lines {
+                let rest: Vec<&str> = std::iter::once(word).chain(words.by_ref()).collect();
+                line = self.cut(&format!("{line} {}", rest.join(" ")), size, w, max);
+            } else {
+                out.push(std::mem::replace(&mut line, word.to_string()));
+            }
+        }
+        if !line.is_empty() {
+            out.push(self.cut(&line, size, w, max));
+        }
+        out
+    }
     /// Cut to `max` with an ellipsis.
     pub fn cut(&self, s: &str, size: f32, w: W, max: f32) -> String {
         if self.width(s, size, w) <= max {
@@ -257,6 +278,7 @@ pub mod icon {
     pub const PREV: &str = "m 20 4 l 20 20 l 9 12 m 4 4 l 7 4 l 7 20 l 4 20";
     pub const BACK10: &str = "m 12 5 l 12 12 l 21 5 l 21 19 l 12 12 l 12 19 l 3 12";
     pub const FWD10: &str = "m 3 5 l 12 12 l 12 5 l 21 12 l 12 19 l 12 12 l 3 19";
+    pub const INFO: &str = "m 12 2 b 17.5 2 22 6.5 22 12 b 22 17.5 17.5 22 12 22 b 6.5 22 2 17.5 2 12 b 2 6.5 6.5 2 12 2 m 12 4 b 7.6 4 4 7.6 4 12 b 4 16.4 7.6 20 12 20 b 16.4 20 20 16.4 20 12 b 20 7.6 16.4 4 12 4 m 10.9 6.8 l 13.1 6.8 l 13.1 9 l 10.9 9 m 10.9 10.6 l 13.1 10.6 l 13.1 17.4 l 10.9 17.4";
     pub const LIST: &str = "m 3 4 l 21 4 l 21 7 l 3 7 m 3 10 l 21 10 l 21 13 l 3 13 m 3 16 l 12 16 l 12 19 l 3 19 m 15 15 l 21 18 l 15 21";
     pub const SUBS: &str = "m 2 4 l 22 4 l 22 20 l 2 20 m 5 14 l 5 16 l 13 16 l 13 14 m 15 14 l 15 16 l 19 16 l 19 14 m 5 10 l 5 12 l 9 12 l 9 10 m 11 10 l 11 12 l 19 12 l 19 10";
     /// Sound bars: which sound track.
@@ -281,11 +303,22 @@ pub mod icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn long_text_wraps_and_ends_cleanly() {
+        let f = Fonts::new();
+        let s = "one two three four five six seven eight nine ten";
+        let all = f.wrap(s, 20.0, W::Reg, 120.0, 99);
+        assert!(all.len() > 3 && all.join(" ") == s && all.iter().all(|l| f.width(l, 20.0, W::Reg) <= 120.0));
+        let two = f.wrap(s, 20.0, W::Reg, 120.0, 2);
+        assert!(two.len() == 2 && two[1].ends_with('…') && f.width(&two[1], 20.0, W::Reg) <= 120.0);
+        assert!(f.wrap("", 20.0, W::Reg, 120.0, 3).is_empty());
+        assert_eq!(f.wrap("Donaudampfschifffahrtsgesellschaft", 20.0, W::Reg, 60.0, 3).len(), 1);
+    }
     /// A sign the font lacks shows as an empty box on some computers.
     #[test]
     fn the_interface_font_has_every_sign_the_interface_uses() {
         let f = Fonts::new();
-        for src in [include_str!("app.rs"), include_str!("browse.rs")] {
+        for src in [include_str!("app.rs"), include_str!("browse.rs"), include_str!("app/about.rs")] {
             for c in src.chars().filter(|c| !c.is_control()) {
                 assert!(f.reg.charmap().map(c).is_some() && f.semi.charmap().map(c).is_some(), "no glyph for {c}");
             }

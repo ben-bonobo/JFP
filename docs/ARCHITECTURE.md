@@ -13,6 +13,7 @@ flowchart LR
   App --> Subs["subs.rs<br>find and pick"]
   App --> Episodes["episodes.rs<br>what comes next"]
   App <--> Online["online.rs<br>OpenSubtitles"]
+  App <--> Info["info.rs<br>TVmaze, Wikidata,<br>Wikipedia, All The Tropes"]
   App --> Store["store.rs<br>state.json"]
   App <--> Thumbs["thumbs.rs<br>two silent mpv instances"]
   App <--> Update["update.rs<br>GitHub releases"]
@@ -29,6 +30,8 @@ flowchart LR
 | `media.rs` | File types, natural order, what belongs together | unit tests |
 | `episodes.rs` | Which episode this is; the next one in the folder, the next season or the next address; intro and credits chapters | unit tests |
 | `online.rs` | Search, choose and keep missing subtitles | unit tests |
+| `info.rs` | Which film or episode is this; story, cast, tropes; kept on disk | unit tests, [live check](../.github/workflows/services.yml) |
+| `app/about.rs` | The screens for that | by looking |
 | `queue.rs` | Order, repeat, shuffle | unit tests |
 | `subs.rs` | Subtitle matching, language detection, choice | unit tests |
 | `store.rs` | Settings, resume, continue watching | unit tests |
@@ -44,6 +47,8 @@ flowchart LR
 - **JFP keeps the queue.** mpv only holds the current file and the next one. That is enough for gapless playback and keeps order, repeat and shuffle in tested code.
 - **Subtitles are attached before playback starts**, in mpv's `on_preloaded` hook, so the right track is there from the first frame.
 - **Updates are two steps.** The new version is downloaded, checked and prepared while you watch; it runs the next time JFP starts, or when you choose *Restart*. Playback is never interrupted.
+- **Certain or silent.** A wrong film is worse than none. A match needs the right title and a second fact: year, length, IMDb number or fingerprint. Otherwise the person picks.
+- **A closed door stays closed.** When All The Tropes shows a human check, JFP stops asking until it starts again and shows Wikidata's themes. It never pretends to be a browser.
 - **Windows keeps its own list of chosen players** and protects it. JFP registers itself, becomes the default where nothing was chosen, and opens Windows' page for the rest. It never forges the protected entry.
 - **libmpv is loaded at run time.** The same source runs with the packed engine on Windows and the system one on Linux.
 - **Design units.** Screens are laid out for 1080 lines and scaled. Small windows get a larger scale, so text never drops below a readable size.

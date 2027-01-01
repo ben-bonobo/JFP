@@ -2,6 +2,18 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
+## 0.3.0
+
+What am I watching?
+
+- **Story, cast and characters** of the film or episode, beside it while it plays: `I`, or the new button. With photos for shows, and what else each person was in
+- **Recognises files** by name and year, season and episode, an IMDb number in the name or a media library's `.nfo`, the length of the film, and its fingerprint if you use OpenSubtitles
+- **Certain or silent:** when JFP isn't sure it shows the candidates. Pick once and it remembers, for a whole show at a time
+- **Tropes:** the list from All The Tropes, what each one means, and how the film uses it, hidden until you ask. Opens the page on TV Tropes too. All The Tropes turns some networks away; then you see the film's themes instead
+- Links to IMDb, Wikipedia and TVmaze
+- The home screen tells the story of what you would continue
+- One question covers looking things up and finding subtitles. Home videos are never looked up by themselves
+
 ## 0.2.0
 
 Feels like streaming, looks like JFP.

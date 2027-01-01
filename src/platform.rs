@@ -132,8 +132,12 @@ mod win {
         // SAFETY: NUL-terminated strings, alive for the call.
         unsafe { MessageBoxW(std::ptr::null_mut(), wide(msg).as_ptr(), wide("JFP").as_ptr(), MB_ICONERROR) };
     }
-    /// Open one of JFP's own fixed addresses in the browser or in Windows Settings.
+    /// Open a web page in the browser, or Windows' page for default players. Nothing else gets through.
     pub fn open_page(address: &str) {
+        let plain = address.bytes().all(|b| b.is_ascii_graphic() && !b"\"'<>|^`".contains(&b));
+        if !plain || !(address.starts_with("https://") || address.starts_with("ms-settings:defaultapps")) {
+            return;
+        }
         std::process::Command::new("explorer.exe").arg(address).spawn().ok();
     }
     pub fn monitors() -> Vec<RECT> {

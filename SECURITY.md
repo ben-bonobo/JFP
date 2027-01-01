@@ -18,6 +18,7 @@ Only the latest release gets fixes. JFP updates itself.
 | A link uses a dangerous protocol (`file:`, `av:`, `memory:`) | Only http(s), rtsp(s), rtmp(s) and srt are accepted; a test covers it | [`src/media.rs`](src/media.rs) |
 | A fake update | HTTPS only, this repository's release path only, SHA-256 checked before the swap, the old version is kept if anything fails | [`src/update.rs`](src/update.rs) |
 | A downloaded subtitle hides something | Text formats only, 5 MB at most, no archives are unpacked, stored under JFP's own name, and the answer must come from OpenSubtitles over HTTPS | [`src/online.rs`](src/online.rs) |
+| A service sends something hostile | HTTPS only, answers are read as data, photos are JPEG up to 2 MB from one server, and only six known sites can be opened in your browser | [`src/info.rs`](src/info.rs), [`src/app/about.rs`](src/app/about.rs) |
 | A changed engine | Pinned by SHA-256 at build time, checked again each time it is loaded | [`build.rs`](build.rs), [`src/engine.rs`](src/engine.rs) |
 | A DLL planted in the Downloads folder | System libraries load from System32 only | [`src/main.rs`](src/main.rs) |
 | Another program talks to JFP | The local channel belongs to your user and can do one thing: open media | [`src/platform.rs`](src/platform.rs) |
