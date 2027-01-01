@@ -7,6 +7,10 @@ Newest first. Versions follow [semantic versioning](https://semver.org).
 **Trust**
 - Updates are signed with JFP's own key. The player refuses an update without a valid signature, and the signature names the version, so an old file can't come back as a new one
 
+**Install**
+- Scoop: `scoop bucket add jfp https://github.com/ben-bonobo/JFP`, then `scoop install jfp/jfp`
+- winget manifests are ready in `packaging/winget`, to be submitted to Microsoft's catalogue
+
 **Fixed**
 - Episodes named with season and episode as two words (`Show.S01.E02`, `Show S01 E02`) are recognised: they get their own subtitles, never a neighbour's, and the next episode follows the right season
 

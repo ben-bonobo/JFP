@@ -18,6 +18,7 @@ No ads, no account, no telemetry, no codec packs, no settings maze.
 |---|---|---|
 | **Install** | [**JFP-Setup.exe**](https://github.com/ben-bonobo/JFP/releases/latest/download/JFP-Setup.exe) | Opens your videos, music and pictures with JFP. Start menu, uninstaller, no admin rights |
 | **Portable** | [JFP.exe](https://github.com/ben-bonobo/JFP/releases/latest/download/JFP.exe) | The whole player in one file. USB stick, TV PC, a friend's laptop |
+| **Scoop** | `scoop bucket add jfp https://github.com/ben-bonobo/JFP`<br>`scoop install jfp/jfp` | The portable player, kept up to date from the command line |
 
 Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
 

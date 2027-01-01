@@ -57,6 +57,7 @@ Steps: `wait <s>` · `key <name>` · `mouse <x> <y>` (0 to 1) · `click` · `ope
 ## Release (maintainers)
 
 1. Change `version` in `Cargo.toml`, run `cargo check`, add a `## x.y.z` section to `CHANGELOG.md`.
-2. Merge to `main`. CI tests, builds, signs the build record and publishes the release. Installed copies offer it within a day.
+2. Merge to `main`. CI tests, builds, signs the build record and the update (secret `JFP_UPDATE_KEY`), and publishes the release. Installed copies offer it within a day.
+3. Optional: `./scripts/bump-packages.sh x.y.z` points the Scoop and winget manifests at it. Copies installed that way update themselves anyway, so this only matters for new installs.
 
 By contributing you agree that your work is released under GPL-3.0-or-later. Please follow the [code of conduct](CODE_OF_CONDUCT.md).

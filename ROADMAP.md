@@ -30,7 +30,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 |---|---|---|---|
 | Code signing | Removes the SmartScreen warning, the largest hurdle for a new user | M | Windows shows a verified publisher. Route: [SignPath Foundation](https://signpath.org) (free for open source) |
 | ~~Signed updates~~ (done) | The checksum comes from the same place as the file; a second key closes that gap | S | The updater refuses a file without a valid signature |
-| winget and Scoop packages | `winget install JFP` | S | Both install the latest release, and releases update them by themselves |
+| winget and Scoop packages (Scoop done, winget ready to submit) | `winget install JFP` | S | Both install the latest release, and releases update them by themselves |
 | Hardware test round | HDR TVs, gamepads, remotes and two-screen setups are only checked on few machines | M | [docs/TESTING.md](docs/TESTING.md) has a filled-in table |
 | Crash reports you can read | Today there is only a log | S | After a crash JFP offers to open a pre-filled issue. Nothing is sent by itself |
 
