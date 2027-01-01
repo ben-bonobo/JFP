@@ -42,6 +42,7 @@ Play 'music with cover' "expect time-pos > 0.5; wait 0.5; shot $shots\music.png;
 Play 'wheel, volume bar, pointer' "expect time-pos > 0.5; mouse .3 .8; wait .4; at-volume .9; wait .4; key WHEEL_DOWN; key WHEEL_DOWN; expect volume < 91; at-volume .3; wait .3; click; expect volume < 60; mouse .5 .4; expect cursor-autohide == always; key WHEEL_UP; quit" 'Music\01 First Light.flac'
 Play 'help and options' "expect time-pos > 0.5; key F1; wait 0.6; shot $shots\help.png; key ESC; wait 0.3; key o; wait 0.6; shot $shots\menu.png; key ESC; wait 0.3; key i; wait 2; shot $shots\about.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
 Play 'menus scroll, the film stays' "expect time-pos > 0.5; key p; expect pause == true; key F1; wait 0.5; key WHEEL_DOWN; key WHEEL_DOWN; key WHEEL_DOWN; key WHEEL_DOWN; key PGDWN; wait 0.5; expect time-pos < 5; expect path has S01E01; shot $shots\help-scrolled.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
+Play 'the last jump wins' "expect time-pos > 0.5; key l; key l; key HOME; wait 1; expect time-pos < 4; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
 Play 'media Stop key' "expect time-pos > 0.5; key STOP; expect idle-active == true; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
 # A minute of film with zeros where seconds 18 to 39 should be, like an unfinished download. It must not wait there.
 Copy-Item "$root\tests\damaged" "$work\media\Damaged" -Recurse

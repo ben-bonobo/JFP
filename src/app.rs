@@ -1332,8 +1332,7 @@ impl App {
     fn jump(&mut self, d: isize) {
         // Like every player since the cassette deck: "previous" first goes back to the start.
         if d < 0 && self.now.time > 5.0 && self.now.kind != Some(Kind::Image) {
-            self.m.cmd(&["seek", "0", "absolute"]).ok();
-            return self.show_osc(true);
+            return self.go_to(0.0, "absolute");
         }
         match self.q.step(d) {
             Some(i) => {
@@ -1359,6 +1358,14 @@ impl App {
         };
         self.go_by(by * dir);
     }
+    /// Go to a moment. What the viewer asks for last wins: steps still under way, and a search behind a hole, end here.
+    fn go_to(&mut self, t: f64, how: &str) {
+        self.goal = None;
+        (self.hurt.from, self.hurt.asked, self.hurt.hops) = (None, None, 0);
+        self.now.time = t;
+        self.m.cmd(&["seek", &format!("{t:.2}"), how]).ok();
+        self.show_osc(true);
+    }
     /// Move by seconds from where the film is heading. mpv's own relative steps land on key frames, which can lie
     /// ten seconds apart: a small step forward could even go back.
     fn go_by(&mut self, by: f64) {
@@ -1369,7 +1376,7 @@ impl App {
         match &mut self.goal {
             Some(g) => (g.to, g.at) = (to, now),
             None => {
-                self.m.cmd(&["seek", &format!("{to:.2}"), "absolute+exact"]).ok();
+                self.go_to(to, "absolute+exact");
                 self.goal = Some(Goal { to, at: now, sent: to, sent_at: now, exact: true });
             }
         }
@@ -1665,8 +1672,7 @@ impl App {
     fn accept(&mut self) {
         match self.offer() {
             Some(Offer::Skip(_, to)) => {
-                self.m.cmd(&["seek", &to.to_string(), "absolute+exact"]).ok();
-                self.now.time = to;
+                self.go_to(to, "absolute+exact");
             }
             Some(Offer::Next) => {
                 let (src, dur) = (self.q.now().map(Source::key), self.now.dur);
@@ -1790,10 +1796,7 @@ impl App {
         }
     }
     fn scrub_to(&mut self, how: &str) {
-        let t = self.bar_time();
-        self.now.time = t;
-        self.m.cmd(&["seek", &format!("{t:.2}"), how]).ok();
-        self.show_osc(true);
+        self.go_to(self.bar_time(), how);
     }
 
     /// `state`: d down, u up, r repeat, p press without separate up.
@@ -2197,8 +2200,7 @@ impl App {
                 }
             }
             "0" | "HOME" => {
-                self.m.cmd(&["seek", "0", "absolute"]).ok();
-                self.show_osc(true);
+                self.go_to(0.0, "absolute");
             }
             "END" => {}
             "s" | "c" => self.cycle_subs(),
@@ -2219,9 +2221,11 @@ impl App {
             "z" | "x" => self.adjust(RowId::SubDelay, if key == "z" { -1 } else { 1 }),
             "[" | "]" => self.adjust(RowId::Speed, if key == "[" { -1 } else { 1 }),
             "," => {
+                self.goal = None;
                 self.m.cmd(&["frame-back-step"]).ok();
             }
             "." => {
+                self.goal = None;
                 self.m.cmd(&["frame-step"]).ok();
             }
             "r" => self.adjust(RowId::Rotate, 1),
