@@ -35,7 +35,7 @@ pub fn log(msg: &str) {
         std::fs::remove_file(&p).ok();
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
-        let _ = writeln!(f, "{} {msg}", jiff::Zoned::now().strftime("%F %T"));
+        let _ = writeln!(f, "{} {msg}", jiff::ZonedDateTime::now().strftime("%F %T"));
     }
 }
 fn say(msg: &str) {
