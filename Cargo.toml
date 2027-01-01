@@ -1,0 +1,56 @@
+[package]
+name = "jfp"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Just F* Play: a one-file, TV-friendly media player"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/ben-bonobo/JFP"
+publish = false
+
+[[bin]]
+name = "JFP"
+path = "src/main.rs"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+interprocess = "2"
+jiff = "0.2"
+libloading = "0.8"
+qrcode = { version = "0.14", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+skrifa = "0.40"
+ureq = { version = "3", features = ["json"] }
+
+[target.'cfg(windows)'.dependencies]
+gilrs = "0.11"
+ruzstd = "0.9.1"
+winreg = "0.55"
+windows-sys = { version = "0.60", features = [
+  "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem",
+  "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader",
+  "Win32_System_Memory", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+sha2 = "0.10"
+zstd = { version = "0.13", default-features = false }
+winresource = "0.1"
+
+# Thumbnails are scaled on the CPU; unoptimised image code is painfully slow.
+[profile.dev.package."*"]
+opt-level = 2
+
+[lints.clippy]
+too_many_arguments = "allow"
+chunks_exact_to_as_chunks = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+overflow-checks = true

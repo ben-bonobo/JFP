@@ -1,0 +1,38 @@
+# Security
+
+## Report a problem
+
+Please report it privately: **[Report a vulnerability](https://github.com/ben-bonobo/JFP/security/advisories/new)**. Don't open a public issue.
+
+Include the file or steps that trigger it, and your JFP and Windows versions. You will get an answer within 7 days, and credit in the release notes if you want it. JFP is run by volunteers; there is no bounty.
+
+Only the latest release gets fixes. JFP offers updates by itself.
+
+## What JFP defends against
+
+| Threat | Defence | Where |
+|---|---|---|
+| A crafted media file runs a script, starts a program or opens other files | mpv's scripts, yt-dlp hook, external references and unsafe playlists are off | [`src/app.rs`](src/app.rs), [`src/thumbs.rs`](src/thumbs.rs) |
+| A crafted file attacks a decoder | Current mpv and FFmpeg, updated with each release. See *Limits* | [`scripts/engine.lock`](scripts/engine.lock) |
+| A file name or tag injects styling into the interface | Every string is escaped; a test covers it | [`src/draw.rs`](src/draw.rs) |
+| A link uses a dangerous protocol (`file:`, `av:`, `memory:`) | Only http(s), rtsp(s), rtmp(s) and srt are accepted; a test covers it | [`src/media.rs`](src/media.rs) |
+| A fake update | HTTPS only, this repository's release path only, SHA-256 checked before the swap, the old version is kept if anything fails | [`src/update.rs`](src/update.rs) |
+| A changed engine | Pinned by SHA-256 at build time, checked again each time it is loaded | [`build.rs`](build.rs), [`src/engine.rs`](src/engine.rs) |
+| A DLL planted in the Downloads folder | System libraries load from System32 only | [`src/main.rs`](src/main.rs) |
+| Another program talks to JFP | The local channel belongs to your user and can do one thing: open media | [`src/platform.rs`](src/platform.rs) |
+| A tampered build or dependency | Actions pinned to commits, minimal permissions, `cargo-deny`, CodeQL, signed build records | [`.github/workflows`](.github/workflows) |
+
+## Limits, said plainly
+
+- **Decoders run inside the player.** They are large C programs that read untrusted data, and JFP does not isolate them in a sandbox yet. Thumbnails use the same decoders on files you only look at. If you handle hostile files for a living, use a virtual machine.
+- **Releases are not code-signed yet**, so Windows warns about them. The signed build record proves where a file came from, but Windows does not look at it.
+- **The update checksum comes from GitHub**, like the file. Someone who takes over the repository could publish a bad update. A separate signing key is [next on the roadmap](ROADMAP.md).
+- A program already running as you can change JFP's files. No app without admin rights can prevent that.
+
+## Check a download
+
+```
+gh attestation verify JFP-Setup.exe --repo ben-bonobo/JFP
+```
+
+This proves the file was built by this repository's public workflow from a known commit. Without the GitHub CLI, compare `Get-FileHash JFP-Setup.exe` with `SHA256SUMS.txt` in the release.

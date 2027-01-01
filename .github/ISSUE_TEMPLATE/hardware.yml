@@ -1,0 +1,20 @@
+name: Hardware test
+description: Tell us how JFP does on your TV, gamepad, remote or graphics card
+labels: [hardware]
+body:
+  - type: input
+    id: device
+    attributes: { label: Device, placeholder: "LG OLED over HDMI, RTX 4070, Xbox controller" }
+    validations: { required: true }
+  - type: dropdown
+    id: result
+    attributes: { label: Result, options: [Works, Works with problems, Doesn't work] }
+    validations: { required: true }
+  - type: textarea
+    id: notes
+    attributes: { label: What you tried and saw }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: JFP and Windows versions }
+    validations: { required: true }

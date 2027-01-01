@@ -1,0 +1,14 @@
+name: Idea
+description: Suggest something JFP should do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes: { value: "Please check the [roadmap](https://github.com/ben-bonobo/JFP/blob/main/ROADMAP.md) first. A thumbs-up on an existing idea counts." }
+  - type: textarea
+    id: moment
+    attributes: { label: When did you miss it?, description: The situation matters more than the solution. }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: What should happen? }
+    validations: { required: true }

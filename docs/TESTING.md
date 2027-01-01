@@ -1,0 +1,20 @@
+# What has been tested
+
+## On every change, by CI (Windows Server 2025, software graphics)
+
+Home screen · HEVC 10-bit with AC3 · H.264 with DTS · FLAC with cover · photos advancing · Hebrew subtitles in windows-1255 · subtitles by episode tag · next episode · broken file skipped · whole folder · portable mode · silent install, file types, Start menu, uninstall
+
+## By hand or not yet
+
+CI has no TV, sound card, gamepad or graphics card. Help fill this in: [report a hardware test](https://github.com/ben-bonobo/JFP/issues/new?template=hardware.yml).
+
+| What | Status |
+|---|---|
+| Hardware decoding: NVIDIA, AMD, Intel | Wanted |
+| HDR10 and Dolby Vision on a TV | Wanted |
+| Xbox and PlayStation gamepads | Wanted |
+| Windows remotes, media keys | Wanted |
+| Two displays, *Show on* setting | Wanted |
+| Touch screen | Wanted |
+| 4K at 150% and 200% scaling | Wanted |
+| Files on a NAS | Wanted |

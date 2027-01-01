@@ -1,0 +1,15 @@
+# Third-party software
+
+JFP is GPL-3.0-or-later. `JFP.exe` contains:
+
+| Part | Licence | Source |
+|---|---|---|
+| mpv 0.42.0, as `libmpv-2.dll`, with FFmpeg, libplacebo, libass and the libraries they use | GPL-3.0 as built | [Binary used](https://github.com/mpv-player/mpv/releases/tag/v0.42.0), [mpv source](https://github.com/mpv-player/mpv/tree/v0.42.0), [build scripts with the exact versions of every library](https://github.com/mpv-player/mpv/tree/v0.42.0/ci) |
+| JFP Sans: [Rubik](https://github.com/googlefonts/rubik), fixed at two weights with even-width digits, renamed | [OFL 1.1](assets/fonts/OFL.txt) | `assets/fonts` |
+| Rust crates | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, CDLA-Permissive | [Cargo.lock](Cargo.lock) lists each one; `cargo deny check licenses` verifies them on every change |
+
+`JFP-Setup.exe` is made with [Inno Setup](https://jrsoftware.org/isinfo.php).
+
+**Source for the GPL parts:** the links above. If one stops working, [open an issue](https://github.com/ben-bonobo/JFP/issues) and the source will be provided.
+
+mpv, FFmpeg, VLC and other names belong to their owners. JFP is not affiliated with or endorsed by them.

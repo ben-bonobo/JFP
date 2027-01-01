@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.ps1 text eol=lf
+*.iss text eol=lf
+*.srt binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.ttf binary
+*.mkv binary
+*.flac binary

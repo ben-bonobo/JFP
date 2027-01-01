@@ -1,0 +1,43 @@
+# Opens the real window, plays real files with real key presses, and checks what the player reports.
+param([Parameter(Mandatory)][string]$Exe)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$work = Join-Path ([IO.Path]::GetTempPath()) "jfp smoke $(Get-Random)"   # the space is deliberate
+New-Item -ItemType Directory "$work\JFP-data", "$root\shots" -Force | Out-Null
+Copy-Item $Exe "$work\JFP.exe"
+Copy-Item "$root\tests\media" "$work\media" -Recurse
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$app = "$work\JFP.exe"
+$shots = Resolve-Path "$root\shots"
+
+function Play([string]$name, [string]$steps, [string]$target, [int]$snap) {
+  $a = @('--script', "`"$steps`"")
+  if ($target) { $a += "`"$work\media\$target`"" }
+  $p = Start-Process $app -ArgumentList $a -PassThru
+  $null = $p.Handle   # keeps the exit code readable
+  if ($snap) {
+    # A picture of the desktop: what a person would see, also while nothing plays.
+    Start-Sleep $snap
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+    $bmp.Save("$shots\desktop-$($name -replace '\W+', '-').png")
+  }
+  $done = $p.WaitForExit(120000)
+  if (-not $done) { $p.Kill() }
+  if (-not $done -or $p.ExitCode) {
+    if (Test-Path "$work\JFP-data\JFP.log") { Get-Content "$work\JFP-data\JFP.log" } else { 'no log' }
+    throw $(if ($done) { '{0} failed with 0x{1:X8}' -f $name, $p.ExitCode } else { "$name timed out" })
+  }
+  "ok  $name"
+}
+
+Play 'home screen' "wait 14; expect idle-active == true; quit" -snap 8
+Play 'HEVC 10-bit + AC3, Hebrew subtitles by hand' "expect time-pos > 0.5; key s; key s; expect current-tracks/sub/lang == he; expect sub-text has 3; wait 1.9; shot $shots\hebrew.png; key DOWN; wait 0.5; shot $shots\controls.png; key o; wait 0.4; shot $shots\options.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
+Play 'next episode, its subtitles, broken file, back to folder' "expect time-pos > 0.5; key n; expect path has S01E02; expect current-tracks/sub/external == true; expect idle-active == true; wait 12; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv' -snap 24
+Play 'music with cover' "expect time-pos > 0.5; wait 0.5; shot $shots\music.png; quit" 'Music\01 First Light.flac'
+Play 'photos advance' "expect path has Coast 1; wait 1; shot $shots\photo.png; expect path has Coast 2; quit" 'Photos\Coast 1.jpg'
+Play 'whole folder' "expect path has First; expect time-pos > 0.5; quit" '.'
+if (-not (Test-Path "$work\JFP-data\engine")) { throw 'portable mode did not keep its files next to the exe' }
+'ok  portable: everything stayed in JFP-data'
