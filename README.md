@@ -33,6 +33,7 @@ Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
 - **Knows what an episode is.** *Skip intro*, *Next episode* at the credits, an episode list, and on to the next season. Links too: it finds the next episode's address on the same server.
 - **Finds the subtitles.** Same name, same episode (`S01E02` or `1x02`), a `Subs` folder, or the only subtitle next to the only film. It never puts episode 3's subtitles on episode 2. [Missing ones can be downloaded](#missing-subtitles) in your languages.
 - **Gets right-to-left right.** Hebrew files in the old Windows encoding are recognised from their text, and punctuation lands on the correct side.
+- **Tells you what you're watching.** Press `I` for the story, the cast with their characters, what else you know them from, and the tropes. [More](#what-am-i-watching)
 - **Your subtitles, your way.** 11 built-in fonts plus all of yours, 10 styles from a thin outline to neon, 7 colours, top to bottom, left to right. You see each choice on the film while you choose.
 - **Remembers.** Where you stopped, which language you picked, how big you like the text. The home screen offers the next episode.
 - **Made for the TV.** Large type, one clear highlight, safe margins, works with arrows + OK + Back.
@@ -58,6 +59,7 @@ Everything works with **arrows, OK and Back**. The rest is for speed. **`F1` sho
 | Controls, then buttons | `↓` | D-pad down | Move |
 | Skip intro, next episode | `Enter` when the button shows | A | Click it |
 | Episodes, or what's next | `E` | | Button |
+| Story, cast and tropes | `I` | | Button |
 | Previous / next file | `H` `N`, `PgUp` `PgDn` | LB RB | Forward button (next) |
 | Next subtitles / on-off | `S` `C` / `V` | X | Button |
 | Next sound track | `A` | | |
@@ -73,6 +75,18 @@ Everything works with **arrows, OK and Back**. The rest is for speed. **`F1` sho
 | Back / quit | `Esc` / `Q` | B | Back button |
 
 Drop a subtitle file on a playing film to use it.
+
+## What am I watching?
+
+<img src="docs/img/info.jpg" width="100%" alt="A film playing beside a panel with its story, director and cast">
+
+JFP works out which film or episode a file is from its name, its length, an IMDb number or a media library's `.nfo`. When it isn't certain it asks you once and remembers.
+
+- **Shows:** [TVmaze](https://www.tvmaze.com). **Films:** [Wikidata](https://www.wikidata.org) and [Wikipedia](https://en.wikipedia.org). Free, open, no account.
+- **Tropes:** [All The Tropes](https://allthetropes.org), the open sister of TV Tropes. Examples stay hidden until you ask, because they are spoilers. The wiki turns some networks away; JFP then shows the film's themes and a link to TV Tropes.
+- **IMDb** has no free service for apps, so JFP links to it.
+
+It asks before the first lookup, and your home videos are never looked up by themselves. [PRIVACY.md](PRIVACY.md) says what is sent.
 
 ## Subtitles that look right
 
@@ -110,7 +124,7 @@ A media player opens files from everywhere, so this is taken seriously. [SECURIT
   ```
   `SHA256SUMS.txt` is attached to each release too.
 - **Updates are signed.** JFP installs an update only when it carries a valid signature from JFP's own release key, kept apart from the files on GitHub. [SECURITY.md](SECURITY.md#the-release-key) shows how to check one by hand.
-- **Nothing phones home.** One request to GitHub at start to look for a new version, and you can turn it off. Subtitles are looked up only after you said yes. [PRIVACY.md](PRIVACY.md) lists every connection.
+- **Nothing phones home.** One request to GitHub at start to look for a new version, and you can turn it off. Films, shows and subtitles are looked up only after you said yes. [PRIVACY.md](PRIVACY.md) lists every connection.
 - **Files can't pull strings.** No scripts, no helper programs, no links from one file to another. File names can't style or break the interface.
 - **The engine is pinned.** The official mpv build, fixed by SHA-256, unpacked and checked before use.
 - **Checked on every change.** Real files in a real window on Windows, install and uninstall, dependency audit, CodeQL.

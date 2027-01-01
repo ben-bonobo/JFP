@@ -66,7 +66,7 @@ fn hash(p: &Path) -> std::io::Result<String> {
     }
     Ok(format!("{sum:016x}"))
 }
-fn encode(s: &str) -> String {
+pub fn encode(s: &str) -> String {
     s.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02x}") })
         .collect()
@@ -136,6 +136,27 @@ fn choose(found: &Value, w: &Wanted, langs: &[String]) -> Option<(i64, &'static 
         })?;
         Some((best["files"][0]["file_id"].as_i64()?, code))
     })
+}
+
+/// Which film or episode has exactly this content: its IMDb number (the show's, for an episode), season and episode.
+pub fn identify(video: &Path) -> Option<(String, Option<(u32, u32)>)> {
+    let (key, h) = (key()?, hash(video).ok().filter(|h| !h.is_empty())?);
+    let r = update::agent()
+        .get(format!("{}/subtitles?moviehash={h}", api()))
+        .header("Api-Key", &key)
+        .header("Accept", "application/json")
+        .call();
+    same_content(&r.and_then(|mut r| r.body_mut().read_json()).ok()?)
+}
+fn same_content(found: &Value) -> Option<(String, Option<(u32, u32)>)> {
+    let a = found["data"].as_array()?.iter().map(|d| &d["attributes"]).find(|a| a["moviehash_match"] == true)?;
+    let f = &a["feature_details"];
+    let tt = |v: &Value| v.as_u64().filter(|n| *n > 0).map(|n| format!("tt{n:07}"));
+    let n = |k: &str| f[k].as_u64().map(|n| n as u32);
+    match (n("season_number"), n("episode_number")) {
+        (Some(s), Some(e)) => Some((tt(&f["parent_imdb_id"])?, Some((s, e)))),
+        _ => Some((tt(&f["imdb_id"])?, None)),
+    }
 }
 
 fn dir() -> PathBuf {
@@ -284,6 +305,14 @@ mod tests {
         ] {
             assert!(!trusted(bad), "{bad}");
         }
+    }
+    #[test]
+    fn content_names_the_film_or_the_show() {
+        let r = |f: Value| json!({"data": [{"attributes": {"moviehash_match": true, "feature_details": f}}]});
+        assert_eq!(same_content(&r(json!({"imdb_id": 73195}))), Some(("tt0073195".into(), None)));
+        let e = json!({"imdb_id": 1, "parent_imdb_id": 303461, "season_number": 1, "episode_number": 2});
+        assert_eq!(same_content(&r(e)), Some(("tt0303461".into(), Some((1, 2)))));
+        assert_eq!(same_content(&json!({"data": [{"attributes": {"feature_details": {"imdb_id": 5}}}]})), None);
     }
     #[test]
     fn fingerprint() {

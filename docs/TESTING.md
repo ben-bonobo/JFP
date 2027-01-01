@@ -4,6 +4,8 @@
 
 Home screen · HEVC 10-bit with AC3 · H.264 with DTS · FLAC with cover · photos advancing · every common codec present in the engine · wheel, volume bar and pointer · Hebrew subtitles in windows-1255 · subtitles by episode tag · next episode · broken file skipped · whole folder · portable mode · silent install, default player for free types, old defaults restored, Start menu, uninstall · after a release: the previous version updates itself
 
+Weekly and when its code changes: TVmaze, Wikidata and Wikipedia still answer as expected.
+
 ## By hand or not yet
 
 CI has no TV, sound card, gamepad or graphics card. Help fill this in: [report a hardware test](https://github.com/ben-bonobo/JFP/issues/new?template=hardware.yml).
@@ -18,4 +20,5 @@ CI has no TV, sound card, gamepad or graphics card. Help fill this in: [report a
 | Touch screen | Wanted |
 | 4K at 150% and 200% scaling | Wanted |
 | Files on a NAS | Wanted |
+| All The Tropes from a home connection | Wanted. It turns CI's servers away |
 | OpenSubtitles with a real key | Wanted. Tested against a stand-in server |

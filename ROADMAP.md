@@ -13,7 +13,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 - [x] Resume, continue watching, watched marks
 - [x] One-file portable player, installer, in-app update, share code
 
-## 0.2: Feels like streaming (this release)
+## 0.2: Feels like streaming (done)
 
 - [x] Skip intro and recap, next episode at the credits, episode list
 - [x] Next season, and the next episode of a link
@@ -24,7 +24,14 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 - [x] Volume bar, scroll to seek, list of shortcuts
 - [x] Hint on first run
 
-## 0.3: Trust
+## 0.3: What am I watching (this release)
+
+- [x] Story, cast, characters, themes and links for films and shows
+- [x] Recognises files by name, length, IMDb number and fingerprint; asks when unsure
+- [x] Tropes, with spoilers behind a press
+- [x] Stories on the home screen
+
+## 0.4: Trust
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -34,7 +41,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Hardware test round | HDR TVs, gamepads, remotes and two-screen setups are only checked on few machines | M | [docs/TESTING.md](docs/TESTING.md) has a filled-in table |
 | Crash reports you can read | Today there is only a log | S | After a crash JFP offers to open a pre-filled issue. Nothing is sent by itself |
 
-## 0.4: The best TV player
+## 0.5: The best TV player
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -45,7 +52,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Sleep timer | It is a bedroom feature | S | End of this episode, 30, 60, 90 minutes |
 | Kids' lock | Small hands on the remote | S | Hold OK for three seconds to turn it off |
 
-## 0.5: Subtitles nobody else gets right
+## 0.6: Subtitles nobody else gets right
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -54,7 +61,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Two languages at once | For learners | S | Second track on top |
 | Spoken subtitles | For people who can't read them | M | Uses the Windows voice, one switch |
 
-## 0.6: From the phone and the network
+## 0.7: From the phone and the network
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -63,7 +70,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Network folders | NAS in the home screen | M | Windows shares show up under *Play from* and wake the NAS |
 | DLNA | TVs and older servers | M | Browse and play, never serve |
 
-## 0.7: Reach
+## 0.8: Reach
 
 | Item | Why | Size |
 |---|---|---|
@@ -84,7 +91,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 
 ## Ideas that need a champion
 
-Picture-in-picture · music behind a slideshow · watch together · GIF and clip export · thumbnails on the timeline for the remote · posters for films (local files only) · intro detection without chapters
+Picture-in-picture · music behind a slideshow · watch together · GIF and clip export · thumbnails on the timeline for the remote · posters for films (local files only) · intro detection without chapters · photos for film casts, with each photographer named
 
 ## Not planned
 
