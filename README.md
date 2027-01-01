@@ -108,6 +108,7 @@ A media player opens files from everywhere, so this is taken seriously. [SECURIT
   gh attestation verify JFP-Setup.exe --repo ben-bonobo/JFP
   ```
   `SHA256SUMS.txt` is attached to each release too.
+- **Updates are signed.** JFP installs an update only when it carries a valid signature from JFP's own release key, kept apart from the files on GitHub. [SECURITY.md](SECURITY.md#the-release-key) shows how to check one by hand.
 - **Nothing phones home.** One request to GitHub at start to look for a new version, and you can turn it off. Subtitles are looked up only after you said yes. [PRIVACY.md](PRIVACY.md) lists every connection.
 - **Files can't pull strings.** No scripts, no helper programs, no links from one file to another. File names can't style or break the interface.
 - **The engine is pinned.** The official mpv build, fixed by SHA-256, unpacked and checked before use.

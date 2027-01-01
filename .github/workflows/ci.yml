@@ -102,6 +102,20 @@ jobs:
           subject-path: |
             dist/JFP.exe
             dist/JFP-Setup.exe
+      - name: Sign the update
+        # Every copy of JFP from this change on refuses an update without this signature.
+        if: steps.new.outputs.yes == 'true'
+        env:
+          KEY: ${{ secrets.JFP_UPDATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::The secret JFP_UPDATE_KEY is missing, so this release can't be signed. SECURITY.md says how to set it."; exit 1; fi
+          printf 'JFP.exe %s %s\n' "$VERSION" "$(sha256sum dist/JFP.exe | cut -d' ' -f1)" > signed.txt
+          (umask 077; printf '%s\n' "$KEY" > key.pem)
+          openssl pkeyutl -sign -inkey key.pem -rawin -in signed.txt -out sig.bin
+          rm -f key.pem
+          # The same check the player makes, with the public key in the repository.
+          openssl pkeyutl -verify -pubin -inkey scripts/update-key.pub.pem -rawin -in signed.txt -sigfile sig.bin
+          od -An -tx1 -v sig.bin | tr -d ' \n' > dist/JFP.exe.sig
       - name: Publish
         if: steps.new.outputs.yes == 'true'
         run: |
@@ -109,7 +123,7 @@ jobs:
           # The section of CHANGELOG.md for this version is the release text.
           awk -v v="## $VERSION" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
           cat docs/release-footer.md >> notes.md
-          gh release create "v$VERSION" dist/JFP-Setup.exe dist/JFP.exe dist/SHA256SUMS.txt \
+          gh release create "v$VERSION" dist/JFP-Setup.exe dist/JFP.exe dist/JFP.exe.sig dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "JFP $VERSION" --notes-file notes.md --latest
 
   # The update button, for real: the previous release updates itself to this one.

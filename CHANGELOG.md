@@ -4,6 +4,9 @@ Newest first. Versions follow [semantic versioning](https://semver.org).
 
 ## Unreleased
 
+**Trust**
+- Updates are signed with JFP's own key. The player refuses an update without a valid signature, and the signature names the version, so an old file can't come back as a new one
+
 **Fixed**
 - Episodes named with season and episode as two words (`Show.S01.E02`, `Show S01 E02`) are recognised: they get their own subtitles, never a neighbour's, and the next episode follows the right season
 
