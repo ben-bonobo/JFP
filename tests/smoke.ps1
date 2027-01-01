@@ -1,0 +1,28 @@
+# Opens the real window, plays real files with real key presses, and checks what the player reports.
+param([Parameter(Mandatory)][string]$Exe)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$work = Join-Path ([IO.Path]::GetTempPath()) "jfp smoke $(Get-Random)"   # the space is deliberate
+New-Item -ItemType Directory "$work\JFP-data", "$root\shots" -Force | Out-Null
+Copy-Item $Exe "$work\JFP.exe"
+Copy-Item "$root\tests\media" "$work\media" -Recurse
+$app = "$work\JFP.exe"
+$shots = Resolve-Path "$root\shots"
+
+function Play([string]$name, [string]$steps, [string]$target) {
+  $a = @('--script', "`"$steps`"")
+  if ($target) { $a += "`"$work\media\$target`"" }
+  $p = Start-Process $app -ArgumentList $a -PassThru
+  if (-not $p.WaitForExit(120000)) { $p.Kill(); Get-Content "$work\JFP-data\JFP.log"; throw "$name timed out" }
+  if ($p.ExitCode) { Get-Content "$work\JFP-data\JFP.log"; throw "$name failed with $($p.ExitCode)" }
+  "ok  $name"
+}
+
+Play 'home screen' "wait 2; shot $shots\home.png; quit"
+Play 'HEVC 10-bit + AC3, Hebrew subtitles by hand' "expect time-pos > 0.5; key s; key s; expect current-tracks/sub/lang == he; expect sub-text has 3; wait 1.9; shot $shots\hebrew.png; key DOWN; wait 0.5; shot $shots\controls.png; key o; wait 0.4; shot $shots\options.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
+Play 'next episode, its subtitles, broken file, back to folder' "expect time-pos > 0.5; key n; expect path has S01E02; expect current-tracks/sub/external == true; expect idle-active == true; wait 2; shot $shots\folder.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
+Play 'music with cover' "expect time-pos > 0.5; wait 0.5; shot $shots\music.png; quit" 'Music\01 First Light.flac'
+Play 'photos advance' "expect path has Coast 1; wait 1; shot $shots\photo.png; expect path has Coast 2; quit" 'Photos\Coast 1.jpg'
+Play 'whole folder' "expect path has First; expect time-pos > 0.5; quit" '.'
+if (-not (Test-Path "$work\JFP-data\engine")) { throw 'portable mode did not keep its files next to the exe' }
+'ok  portable: everything stayed in JFP-data'

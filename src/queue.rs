@@ -1,0 +1,136 @@
+//! What is playing and what comes next. mpv only ever holds the current entry and the next one.
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Repeat {
+    Off,
+    One,
+    All,
+}
+#[derive(Clone, PartialEq, Debug)]
+pub enum Source {
+    File(PathBuf),
+    Url(String),
+}
+impl Source {
+    pub fn arg(&self) -> String {
+        match self {
+            Source::File(p) => p.to_string_lossy().into_owned(),
+            Source::Url(u) => u.clone(),
+        }
+    }
+    pub fn path(&self) -> Option<&PathBuf> {
+        if let Source::File(p) = self {
+            Some(p)
+        } else {
+            None
+        }
+    }
+}
+
+pub struct Queue {
+    pub items: Vec<Source>,
+    pub at: usize,
+    pub repeat: Repeat,
+    sorted: Option<Vec<Source>>,
+    ids: HashMap<i64, usize>,
+}
+impl Default for Queue {
+    fn default() -> Self {
+        Queue { items: vec![], at: 0, repeat: Repeat::Off, sorted: None, ids: HashMap::new() }
+    }
+}
+impl Queue {
+    pub fn load(&mut self, items: Vec<Source>, at: usize) {
+        self.at = at.min(items.len().saturating_sub(1));
+        self.items = items;
+        self.sorted = None;
+        self.ids.clear();
+    }
+    pub fn now(&self) -> Option<&Source> {
+        self.items.get(self.at)
+    }
+    /// What plays by itself when this one ends.
+    pub fn next(&self) -> Option<usize> {
+        match self.repeat {
+            Repeat::One => Some(self.at),
+            Repeat::All if !self.items.is_empty() => Some((self.at + 1) % self.items.len()),
+            _ => Some(self.at + 1).filter(|i| *i < self.items.len()),
+        }
+    }
+    /// Where the next / previous button goes.
+    pub fn step(&self, d: isize) -> Option<usize> {
+        let n = self.items.len() as isize;
+        let i = self.at as isize + d;
+        if self.repeat == Repeat::All && n > 0 {
+            Some(i.rem_euclid(n) as usize)
+        } else {
+            (0..n).contains(&i).then_some(i as usize)
+        }
+    }
+    pub fn remember(&mut self, id: i64, index: usize) {
+        self.ids.insert(id, index);
+    }
+    /// mpv started entry `id`. True when it is one of ours.
+    pub fn started(&mut self, id: i64) -> bool {
+        self.ids.get(&id).map(|i| self.at = *i).is_some()
+    }
+    pub fn index_of(&self, id: i64) -> Option<usize> {
+        self.ids.get(&id).copied()
+    }
+    pub fn shuffled(&self) -> bool {
+        self.sorted.is_some()
+    }
+    pub fn shuffle(&mut self, seed: u64) {
+        let Some(now) = self.now().cloned() else { return };
+        if let Some(s) = self.sorted.take() {
+            self.items = s;
+            self.at = self.items.iter().position(|i| *i == now).unwrap_or(0);
+        } else {
+            self.sorted = Some(self.items.clone());
+            self.items.remove(self.at);
+            let mut x = seed | 1;
+            for i in (1..self.items.len()).rev() {
+                // xorshift64: good enough to order songs.
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                self.items.swap(i, (x % (i as u64 + 1)) as usize);
+            }
+            self.items.insert(0, now);
+            self.at = 0;
+        }
+        self.ids.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn q(n: usize, at: usize) -> Queue {
+        let mut q = Queue::default();
+        q.load((0..n).map(|i| Source::Url(i.to_string())).collect(), at);
+        q
+    }
+    #[test]
+    fn order_and_repeat() {
+        let mut x = q(3, 2);
+        assert_eq!((x.next(), x.step(1), x.step(-1)), (None, None, Some(1)));
+        x.repeat = Repeat::All;
+        assert_eq!((x.next(), x.step(1)), (Some(0), Some(0)));
+        x.repeat = Repeat::One;
+        assert_eq!((x.next(), x.step(1)), (Some(2), None));
+        assert_eq!(q(0, 0).next(), None);
+    }
+    #[test]
+    fn shuffle_keeps_the_current_item_and_can_be_undone() {
+        let mut x = q(50, 20);
+        let (before, now) = (x.items.clone(), x.now().cloned());
+        x.shuffle(12345);
+        assert_eq!((x.at, x.now().cloned(), x.items.len()), (0, now.clone(), 50));
+        assert_ne!(x.items, before);
+        x.shuffle(1);
+        assert_eq!((x.items.clone(), x.at, x.now().cloned()), (before, 20, now));
+    }
+}
