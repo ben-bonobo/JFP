@@ -39,7 +39,7 @@ pub fn drives() -> Vec<(String, PathBuf)> {
         for i in 0..26u8 {
             if mask & (1 << i) != 0 {
                 let p = PathBuf::from(format!("{}:\\", (b'A' + i) as char));
-                out.push((format!("Drive {}", (b'A' + i) as char), p));
+                out.push((crate::lang::trf("Drive {}", &[&((b'A' + i) as char)]), p));
             }
         }
     }

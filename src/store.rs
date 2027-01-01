@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Prefs {
+    /// Language of the interface.
+    pub lang: String,
     pub fullscreen: bool,
     pub auto_next: bool,
     pub subs_on: bool,
@@ -37,6 +39,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
+            lang: "en".into(),
             fullscreen: true,
             auto_next: true,
             subs_on: true,

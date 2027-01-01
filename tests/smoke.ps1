@@ -43,6 +43,10 @@ Play 'wheel, volume bar, pointer' "expect time-pos > 0.5; mouse .3 .8; wait .4; 
 Play 'help and options' "expect time-pos > 0.5; key F1; wait 0.6; shot $shots\help.png; key ESC; wait 0.3; key o; wait 0.6; shot $shots\menu.png; key ESC; wait 0.3; key i; wait 2; shot $shots\about.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
 Play 'menus scroll, the film stays' "expect time-pos > 0.5; key p; expect pause == true; key F1; wait 0.5; key WHEEL_DOWN; key WHEEL_DOWN; key WHEEL_DOWN; key WHEEL_DOWN; key PGDWN; wait 0.5; expect time-pos < 5; expect path has S01E01; shot $shots\help-scrolled.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
 Play 'the last jump wins' "expect time-pos > 0.5; key l; key l; key HOME; wait 1; expect time-pos < 4; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
+# The subtitle menus by keyboard in a mirrored interface: right is less, left is more.
+Set-Content "$work\JFP-data\state.json" '{"prefs":{"lang":"he","hinted":true,"info_online":false,"sub_online":false}}'
+Play 'Hebrew interface, subtitle size' "expect time-pos > 0.5; key p; key F1; wait 0.5; shot $shots\hebrew-help.png; key ESC; wait 0.3; subtitle-settings; wait 0.5; key LEFT; key LEFT; wait 0.3; expect sub-scale > 1.15; key RIGHT; wait 0.3; expect sub-scale < 1.15; shot $shots\hebrew-style.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
+Remove-Item "$work\JFP-data\state.json"
 Play 'media Stop key' "expect time-pos > 0.5; key STOP; expect idle-active == true; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
 # A minute of film with zeros where seconds 18 to 39 should be, like an unfinished download. It must not wait there.
 Copy-Item "$root\tests\damaged" "$work\media\Damaged" -Recurse

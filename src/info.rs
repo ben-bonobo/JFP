@@ -217,7 +217,7 @@ pub const SHUT: &str = "All The Tropes doesn't let apps in from this network";
 fn get(site: Site, rest: &str) -> Result<Option<Value>, String> {
     use std::sync::atomic::Ordering::Relaxed;
     if matches!(site, Site::Tropes) && TROPES_SHUT.load(Relaxed) {
-        return Err(SHUT.into());
+        return Err(crate::lang::tr(SHUT).into());
     }
     let url = format!("{}{rest}", base(site));
     let host = url.split('/').nth(2).unwrap_or("").to_string();
@@ -226,12 +226,12 @@ fn get(site: Site, rest: &str) -> Result<Option<Value>, String> {
         Err(ureq::Error::StatusCode(404)) => Ok(None),
         Err(ureq::Error::StatusCode(403)) if matches!(site, Site::Tropes) => {
             TROPES_SHUT.store(true, Relaxed);
-            Err(SHUT.into())
+            Err(crate::lang::tr(SHUT).into())
         }
-        Err(ureq::Error::StatusCode(429)) => Err(format!("{host} is busy, try again in a minute")),
+        Err(ureq::Error::StatusCode(429)) => Err(crate::lang::trf("{} is busy, try again in a minute", &[&host])),
         Err(e) => {
             crate::log(&format!("{host}: {e}"));
-            Err(format!("No answer from {host}. Is the internet on?"))
+            Err(crate::lang::trf("No answer from {}. Is the internet on?", &[&host]))
         }
     }
 }

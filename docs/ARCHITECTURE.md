@@ -27,6 +27,7 @@ flowchart LR
 | `app.rs` | State, input, menus, drawing the player | smoke test |
 | `browse.rs` | Home and folder pages: cards, layout, arrow keys | unit tests |
 | `draw.rs` | Palette, text metrics, icons, escaping | unit tests |
+| `lang.rs`, `assets/lang` | The languages of the interface; English is the text in the code | unit tests |
 | `media.rs` | File types, natural order, what belongs together | unit tests |
 | `episodes.rs` | Which episode this is; the next one in the folder, the next season or the next address; intro and credits chapters | unit tests |
 | `online.rs` | Search, choose and keep missing subtitles | unit tests |

@@ -1,6 +1,7 @@
 //! The player: one window, one event loop, two modes (browsing and playing).
 use crate::browse::{pretty, Act, Page, CAPTION};
 use crate::draw::{self, icon, Al, Draw, Fonts, Rect, W};
+use crate::lang::{self, tr, trf};
 use crate::media::{self, Kind};
 use crate::mpv::{Event, Mpv};
 use crate::queue::{Queue, Repeat, Source};
@@ -127,6 +128,14 @@ enum PanelKind {
     List,
     Fonts,
     Looks,
+    /// How subtitles look and when they show.
+    SubStyle,
+    /// Which subtitles to show, and where to get them.
+    SubPrefs,
+    /// Lists of languages: the interface, and the two subtitle choices.
+    Speak,
+    SubLang1,
+    SubLang2,
     Help,
 }
 struct Panel {
@@ -169,6 +178,10 @@ enum RowId {
     Matches,
     Match(usize),
     Web(about::Web),
+    LangOpen,
+    SubPrefsOpen,
+    StyleOpen,
+    SetLang(usize),
     SubFont,
     SubColor,
     SubLook,
@@ -209,9 +222,21 @@ struct Row {
     id: RowId,
     label: String,
     value: String,
-    /// Left and right change the value.
-    step: bool,
+    how: How,
     on: bool,
+}
+/// What a row does, and so what it looks like.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    /// A choice, an action, or plain information.
+    Plain,
+    /// Leads to another menu.
+    Open,
+    /// A number between two buttons, minus and plus.
+    Steps,
+    /// One of a few choices, between two arrows.
+    Turn,
+    Switch(bool),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Btn {
@@ -246,6 +271,8 @@ enum Hit {
     Btn(usize),
     Bar,
     Row(usize),
+    /// A button beside a value: one less, one more.
+    Step(usize, i32),
     Offer,
     Vol,
 }
@@ -348,6 +375,8 @@ struct App {
     seeks: (Instant, u32),
     goal: Option<Goal>,
     menu_closed: Instant,
+    /// The shortcuts were opened from a menu, so Back returns there.
+    help_from_menu: bool,
     /// When the film last moved on, and what was tried since it froze.
     alive: Instant,
     frozen: u8,
@@ -376,10 +405,6 @@ pub fn clock(s: f64) -> String {
 fn unix() -> i64 {
     jiff::Timestamp::now().as_second()
 }
-fn on_off(b: bool) -> String {
-    if b { "On" } else { "Off" }.into()
-}
-
 pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Result<i32, String> {
     let data = paths::data();
     std::fs::create_dir_all(data.join("fonts")).ok();
@@ -390,6 +415,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
         }
     }
     let store = Store::open(data.join("state.json"));
+    lang::speak(&store.prefs.lang);
     let (fonts_dir, cfg) = (data.join("fonts").to_string_lossy().into_owned(), data.to_string_lossy().into_owned());
     let (full, vol) = (if store.prefs.fullscreen && !windowed { "yes" } else { "no" }, store.prefs.volume.to_string());
     let m = Arc::new(Mpv::new(&[
@@ -557,6 +583,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
         seeks: (t0, 0),
         goal: None,
         menu_closed: t0.checked_sub(Duration::from_secs(5)).unwrap_or(t0),
+        help_from_menu: false,
         alive: t0,
         frozen: 0,
         hurt: Hurt::default(),
@@ -631,6 +658,7 @@ impl App {
                             self.m.cmd(&["mouse", &at(r.x + r.w * k), &at(r.cy())]).ok();
                         }
                     }
+                    Step::SubStyle => self.open_panel(PanelKind::SubStyle),
                     Step::Exit(c) => return c,
                 }
             }
@@ -798,7 +826,7 @@ impl App {
             Msg::Thumb(Done::Peek(t, img)) => self.peek = Some((t, img)),
             Msg::Update(u) => {
                 match &u {
-                    Upd::Ready(v, _) => self.say(format!("JFP {v} is installed and starts next time")),
+                    Upd::Ready(v, _) => self.say(trf("JFP {} is installed and starts next time", &[&v])),
                     Upd::Restart(exe) => {
                         self.remember();
                         self.store.save();
@@ -806,8 +834,8 @@ impl App {
                             self.m.cmd(&["quit"]).ok();
                         }
                     }
-                    Upd::Failed(e) => self.say(format!("Update failed: {e}")),
-                    Upd::Latest => self.say("You have the latest version"),
+                    Upd::Failed(e) => self.say(trf("Update failed: {}", &[&e])),
+                    Upd::Latest => self.say(tr("You have the latest version")),
                     _ => {}
                 }
                 self.upd = u;
@@ -823,10 +851,10 @@ impl App {
                     Ok(Some((file, lang))) => {
                         let name = subs::lang_name(lang);
                         if self.m.cmd(&["sub-add", &file.to_string_lossy(), "select", "OpenSubtitles", lang]).is_ok() {
-                            self.say(format!("{name} subtitles downloaded"));
+                            self.say(trf("{} subtitles downloaded", &[&name]));
                         }
                     }
-                    Ok(None) if asked => self.say("No subtitles found online for this video"),
+                    Ok(None) if asked => self.say(tr("No subtitles found online for this video")),
                     Ok(None) => {}
                     Err(e) => {
                         crate::log(&format!("subtitles: {e}"));
@@ -899,9 +927,9 @@ impl App {
             1 => {
                 self.m.set("hwdec", "no");
                 self.m.cmd(&["seek", &format!("{:.2}", self.now.time), "absolute+keyframes"]).ok();
-                self.say("This video froze. Trying without the graphics card");
+                self.say(tr("This video froze. Trying without the graphics card"));
             }
-            _ => self.say("This video doesn't play on from here"),
+            _ => self.say(tr("This video doesn't play on from here")),
         }
         self.frozen += 1;
         self.alive = Instant::now();
@@ -946,7 +974,7 @@ impl App {
             let gap = (self.now.time - from).max(0.0);
             (self.hurt.from, self.hurt.asked, self.hurt.hops, self.hurt.judged) = (None, None, 0, self.hurt.back);
             self.hurt.lost += gap;
-            self.say(format!("This file is damaged here. Skipped {}", clock(gap.max(1.0))));
+            self.say(trf("This file is damaged here. Skipped {}", &[&clock(gap.max(1.0))]));
         }
         self.card_back();
         false
@@ -1007,7 +1035,9 @@ impl App {
         if on != self.squeezed {
             self.squeezed = on;
             let share = if on { self.panel_width() / self.view().0 } else { 0.0 };
-            self.m.set("video-margin-ratio-right", &format!("{share:.4}"));
+            let (side, other) = if lang::now().rtl { ("left", "right") } else { ("right", "left") };
+            self.m.set(&format!("video-margin-ratio-{side}"), &format!("{share:.4}"));
+            self.m.set(&format!("video-margin-ratio-{other}"), "0");
             self.m.set("sub-use-margins", if on { "no" } else { "yes" });
         }
     }
@@ -1044,12 +1074,12 @@ impl App {
                 self.stop();
                 self.pages.truncate(1);
                 self.pages.push(Page::folder(&p, &self.store, None));
-                return self.say("Nothing to play in this folder");
+                return self.say(tr("Nothing to play in this folder"));
             }
             return self.play(files.into_iter().map(Source::File).collect(), 0);
         }
         if media::kind(&p).is_none() || !p.is_file() {
-            return self.say(format!("JFP can't open {}", paths::label(&p)));
+            return self.say(trf("JFP can't open {}", &[&paths::label(&p)]));
         }
         let (files, at) = media::around(&p);
         self.play(files.into_iter().map(Source::File).collect(), at);
@@ -1061,7 +1091,7 @@ impl App {
             let sub = p.extension().is_some_and(|e| ["srt", "ass", "ssa", "vtt", "sup", "idx"].iter().any(|x| e.eq_ignore_ascii_case(x)));
             if sub && self.playing {
                 if self.m.cmd(&["sub-add", &files[0], "select"]).is_ok() {
-                    self.say(format!("Subtitles: {}", paths::label(p)));
+                    self.say(trf("Subtitles: {}", &[&paths::label(p)]));
                 }
                 return;
             }
@@ -1099,7 +1129,7 @@ impl App {
                 }
                 self.m.set("pause", "no");
             }
-            Err(e) => self.say(format!("Can't play this: {e}")),
+            Err(e) => self.say(trf("Can't play this: {}", &[&e])),
         }
         self.dirty = true;
     }
@@ -1122,7 +1152,7 @@ impl App {
         self.m.set("image-display-duration", &self.store.prefs.photo_secs.to_string());
         if let Some(t) = self.store.resume(&p).filter(|_| media::kind(&p) != Some(Kind::Image)) {
             self.m.set("file-local-options/start", &format!("{t:.1}"));
-            self.say(format!("Resumed at {}. Press 0 to start over", clock(t)));
+            self.say(trf("Resumed at {}. Press 0 to start over", &[&clock(t)]));
         }
     }
     /// After the file is open, before tracks are chosen: attach subtitle files and pick.
@@ -1180,7 +1210,7 @@ impl App {
         self.now.dur = self.num("duration");
         if !self.store.prefs.hinted && self.now.kind == Some(Kind::Video) {
             self.store.prefs.hinted = true;
-            self.say("Press F1 for all shortcuts");
+            self.say(tr("Press F1 for all shortcuts"));
         }
         self.look_online();
         self.find_next_url();
@@ -1225,7 +1255,7 @@ impl App {
                 let cut_short = self.hurt.lately(Duration::from_secs(15)) && self.now.time < self.now.dur * 0.9;
                 if cut_short || self.hurt.from.is_some() || self.hurt.lost > self.now.dur * 0.1 {
                     // The rest of it is missing: that is not the same as watched.
-                    self.say("Much of that file is damaged");
+                    self.say(tr("Much of that file is damaged"));
                 } else if self.worth_remembering(&p) {
                     self.store.mark(&p, self.now.dur, self.now.dur, unix());
                 }
@@ -1240,7 +1270,7 @@ impl App {
                 }
                 // Leaving must not record it as watched up to here.
                 self.now.time = 0.0;
-                self.say(format!("Can't play {name}"));
+                self.say(trf("Can't play {}", &[&name]));
                 // All decoders are built in, so a newer JFP is the only thing that could help.
                 if self.store.prefs.auto_update && matches!(self.upd, Upd::Idle) && unix() - self.store.prefs.last_check > 3600 {
                     self.check_update(true);
@@ -1341,7 +1371,7 @@ impl App {
                 self.remember();
                 self.start(i);
             }
-            None => self.say(if d > 0 { "This is the last one" } else { "This is the first one" }),
+            None => self.say(if d > 0 { tr("This is the last one") } else { tr("This is the first one") }),
         }
     }
     fn seek(&mut self, dir: f64) {
@@ -1508,7 +1538,7 @@ const HELP: [(&str, &str); 26] = [
     ("Play or pause", "Space, click"),
     ("Stop", "Its button, media Stop key"),
     ("Back or forward 10 s", "Left Right, J L"),
-    ("Back or forward 5 s", "Scroll on the film"),
+    ("Back or forward 5 s", "Scroll on the video"),
     ("Volume", "+ −, scroll on its bar"),
     ("Mute", "M"),
     ("Show the controls", "Down, move the mouse"),
@@ -1573,15 +1603,24 @@ fn damaged(warning: &str) -> bool {
     .any(|w| warning.contains(w))
 }
 
+/// Words that are kept in lists and translated when they are shown.
+#[cfg(test)]
+pub fn shown_lists() -> Vec<String> {
+    let keys = HELP.iter().map(|h| h.1).filter(|k| k.contains(' ') && k.chars().any(|c| c.is_ascii_lowercase()));
+    let style = style::COLORS.iter().map(|c| c.0).chain(style::LOOKS.iter().map(|l| l.name)).chain(style::PLACES.iter().map(|p| p.0));
+    let all = HELP.iter().map(|h| h.0).chain(keys).chain(style).chain(style::SIDES.iter().map(|s| s.0)).chain(FITS.iter().map(|f| f.0));
+    all.chain(["Videos", "Music", "Pictures", "Downloads", info::SHUT, ASK]).map(String::from).collect()
+}
+
 /// What the subtitle menu offers.
 mod style {
     pub const COLORS: [(&str, &str); 7] = [
         ("White", "#FFFFFF"),
         ("Yellow", "#FFD93D"),
-        ("Soft grey", "#CFCBD8"),
+        ("Soft gray", "#CFCBD8"),
         ("Lilac", "#D9C8FF"),
         ("Mint", "#B9F5D8"),
-        ("Sky", "#BFE3FF"),
+        ("Sky blue", "#BFE3FF"),
         ("Peach", "#FFD0B5"),
     ];
     /// One way to draw subtitles.
@@ -1624,7 +1663,7 @@ mod style {
     /// Name, measured from the top, distance as a percentage of the height.
     pub const PLACES: [(&str, bool, i32); 5] =
         [("Bottom", false, 100), ("Higher", false, 90), ("Lower middle", false, 72), ("Middle", false, 56), ("Top", true, 0)];
-    pub const SIDES: [(&str, &str); 3] = [("Centre", "center"), ("Left", "left"), ("Right", "right")];
+    pub const SIDES: [(&str, &str); 3] = [("Center", "center"), ("Left", "left"), ("Right", "right")];
 
     /// The bundled fonts, clear ones every Windows has, and any font file dropped into the data folder's `fonts`.
     pub fn fonts() -> Vec<String> {
@@ -1900,7 +1939,9 @@ impl App {
         let hit = self.hit();
         self.top = None;
         // The second half of a double click must not hit what the first half brought up.
-        if self.panel.as_ref().is_some_and(|p| p.at.elapsed() < Duration::from_millis(300)) && matches!(hit, Some(Hit::Row(_))) {
+        if self.panel.as_ref().is_some_and(|p| p.at.elapsed() < Duration::from_millis(300))
+            && matches!(hit, Some(Hit::Row(_) | Hit::Step(..)))
+        {
             return;
         }
         if let Some(Hit::Top(t)) = hit {
@@ -1909,16 +1950,20 @@ impl App {
             self.share = false;
         } else if self.panel.is_some() {
             match hit {
-                Some(Hit::Row(i)) => {
-                    let half = self.hits.iter().find(|h| h.1 == Hit::Row(i)).map_or(0.0, |h| h.0.cx());
-                    let dir = if self.mouse.0 < half { -1 } else { 1 };
+                Some(Hit::Row(i) | Hit::Step(i, _)) => {
                     if let Some(p) = &mut self.panel {
                         p.focus = i
                     }
-                    self.act_row(if self.rows().get(i).is_some_and(|r| r.step) { dir } else { 0 });
+                    let how = self.rows().get(i).map_or(How::Plain, |r| r.how);
+                    match hit {
+                        Some(Hit::Step(_, dir)) => self.act_row(dir),
+                        // Values change by their two buttons, not by a click somewhere on the row.
+                        _ if matches!(how, How::Steps | How::Turn) => {}
+                        _ => self.act_row(0),
+                    }
                 }
                 // Beside the menu means "away with it"; on the menu, between its rows, means nothing.
-                _ if self.playing && self.mouse.0 < self.view().0 - self.panel_width() => {
+                _ if self.playing && self.at().0 < self.view().0 - self.panel_width() => {
                     for _ in 0..5 {
                         if self.panel.is_some() {
                             self.close_panel();
@@ -1959,7 +2004,7 @@ impl App {
             }
             return;
         }
-        let key = match key {
+        let key = match Self::along(key) {
             "MBTN_RIGHT" => "ESC",
             k => k,
         };
@@ -2068,7 +2113,7 @@ impl App {
             Act::PlayAll(d) => {
                 let files = media::walk(&d);
                 if files.is_empty() {
-                    return self.say("Nothing to play in this folder");
+                    return self.say(tr("Nothing to play in this folder"));
                 }
                 self.external = false;
                 self.play(files.into_iter().map(Source::File).collect(), 0);
@@ -2218,7 +2263,7 @@ impl App {
                 self.m.cmd(&["cycle", "audio"]).ok();
                 let id = self.m.get("aid").as_i64();
                 let t = self.tracks("audio").into_iter().find(|t| t["id"].as_i64() == id);
-                self.say(t.map_or("No sound".into(), |t| format!("Sound: {}", track_name(&t))));
+                self.say(t.map_or(tr("No sound").into(), |t| trf("Sound: {}", &[&track_name(&t)])));
             }
             "z" | "x" => self.adjust(RowId::SubDelay, if key == "z" { -1 } else { 1 }),
             "[" | "]" => self.adjust(RowId::Speed, if key == "[" { -1 } else { 1 }),
@@ -2238,7 +2283,7 @@ impl App {
     fn cycle_subs(&mut self) {
         let t = self.sub_tracks();
         if t.is_empty() {
-            return self.say("No subtitles found for this video");
+            return self.say(tr("No subtitles found for this video"));
         }
         let cur = self.m.get("sid").as_i64();
         let i = cur.and_then(|c| t.iter().position(|t| t.id == c)).map_or(0, |i| i + 1);
@@ -2249,13 +2294,13 @@ impl App {
         self.m.set("sid", &id.map_or("no".into(), |i| i.to_string()));
         self.store.prefs.subs_on = id.is_some();
         let Some(t) = self.tracks("sub").into_iter().find(|t| id.is_some() && t["id"].as_i64() == id) else {
-            return self.say("Subtitles off");
+            return self.say(tr("Subtitles off"));
         };
         if let Some(c) = t["lang"].as_str().and_then(subs::lang_code) {
             self.store.prefs.sub_langs.retain(|l| l != c);
             self.store.prefs.sub_langs.insert(0, c.into());
         }
-        self.say(format!("Subtitles: {}", track_name(&t)));
+        self.say(trf("Subtitles: {}", &[&track_name(&t)]));
     }
 }
 
@@ -2266,17 +2311,17 @@ fn track_name(t: &Value) -> String {
         out = if out.is_empty() { title.into() } else { format!("{out}, {title}") };
     }
     if out.is_empty() {
-        out = format!("Track {}", t["id"].as_i64().unwrap_or(0));
+        out = trf("Track {}", &[&t["id"].as_i64().unwrap_or(0)]);
     }
     match t["demux-channel-count"].as_i64() {
         Some(n) if t["type"] == "audio" => format!(
             "{out} ({})",
             match n {
-                1 => "mono".into(),
-                2 => "stereo".into(),
+                1 => tr("mono").into(),
+                2 => tr("stereo").into(),
                 6 => "5.1".into(),
                 8 => "7.1".into(),
-                n => format!("{n} channels"),
+                n => trf("{} channels", &[&n]),
             }
         ),
         _ => out,
@@ -2289,6 +2334,7 @@ const FITS: [(&str, &str, &str); 3] = [("Fit", "0", "yes"), ("Fill", "1", "yes")
 
 impl App {
     fn open_panel(&mut self, kind: PanelKind) {
+        self.help_from_menu = false;
         self.panel = Panel::new(kind, 0);
         // Start on the active choice.
         let at = self.rows().iter().position(|r| r.on).unwrap_or(0);
@@ -2300,8 +2346,18 @@ impl App {
         self.store.save();
         // The two lists belong to the subtitle menu: go back to where they were opened.
         let parent = match from {
-            Some(PanelKind::Fonts) => Some((PanelKind::Subs, RowId::SubFont)),
-            Some(PanelKind::Looks) => Some((PanelKind::Subs, RowId::SubLook)),
+            Some(PanelKind::Fonts) => Some((PanelKind::SubStyle, RowId::SubFont)),
+            Some(PanelKind::Looks) => Some((PanelKind::SubStyle, RowId::SubLook)),
+            Some(PanelKind::SubStyle) if self.playing => Some((PanelKind::Subs, RowId::StyleOpen)),
+            Some(PanelKind::SubStyle) => Some((PanelKind::SubPrefs, RowId::StyleOpen)),
+            Some(PanelKind::SubLang1) => Some((PanelKind::SubPrefs, RowId::SubLang)),
+            Some(PanelKind::SubLang2) => Some((PanelKind::SubPrefs, RowId::SubLang2)),
+            Some(PanelKind::SubPrefs) => Some((PanelKind::Settings, RowId::SubPrefsOpen)),
+            Some(PanelKind::Speak) => Some((PanelKind::Settings, RowId::LangOpen)),
+            Some(PanelKind::Help) if self.help_from_menu => {
+                Some((if self.playing { PanelKind::Options } else { PanelKind::Settings }, RowId::HelpOpen))
+            }
+            Some(PanelKind::Help) => None,
             Some(k) => self.about_parent(k),
             None => None,
         };
@@ -2321,7 +2377,20 @@ impl App {
             self.refresh();
         }
     }
+    /// Left and right on the remote, as seen in a mirrored interface.
+    fn along(key: &str) -> &str {
+        match key {
+            "LEFT" if lang::now().rtl => "RIGHT",
+            "RIGHT" if lang::now().rtl => "LEFT",
+            k => k,
+        }
+    }
+    /// Where the pointer is, in the same mirror.
+    fn at(&self) -> (f32, f32) {
+        (if lang::now().rtl { self.view().0 - self.mouse.0 } else { self.mouse.0 }, self.mouse.1)
+    }
     fn panel_key(&mut self, key: &str) {
+        let key = Self::along(key);
         let n = self.rows().len();
         let Some(p) = &mut self.panel else { return };
         match key {
@@ -2386,7 +2455,7 @@ impl App {
             if let Some(rest) = value.to_lowercase().strip_prefix(&stem).filter(|r| r.len() > 4 && !stem.is_empty()) {
                 value = rest.trim_start_matches(['.', ' ', '-', '_']).to_string();
             }
-            v.push(Row { id, label, value: value.chars().take(30).collect(), step: false, on })
+            v.push(Row { id, label, value: value.chars().take(30).collect(), how: How::Plain, on })
         };
         let kind = self.panel.as_ref().map_or(PanelKind::Options, |p| p.kind);
         let pr = &self.store.prefs;
@@ -2394,13 +2463,13 @@ impl App {
         match kind {
             PanelKind::Subs => {
                 let sid = cur("sid");
-                pick(RowId::SubOff, "Off".into(), sid.is_none());
+                pick(RowId::SubOff, tr("Off").into(), sid.is_none());
                 for t in self.tracks("sub") {
                     let id = t["id"].as_i64().unwrap_or(0);
                     pick(RowId::Sub(id), track_name(&t), sid == Some(id));
                 }
                 if online::key().is_some() && !self.missing_subs().is_empty() {
-                    pick(RowId::SubFind, format!("Find {} online", subs::lang_name(&self.missing_subs()[0])), false);
+                    pick(RowId::SubFind, trf("Find {} online", &[&subs::lang_name(&self.missing_subs()[0])]), false);
                 }
             }
             PanelKind::Audio => {
@@ -2417,12 +2486,12 @@ impl App {
             }
             PanelKind::Looks => {
                 for (i, l) in style::LOOKS.iter().enumerate() {
-                    pick(RowId::Look(i), l.name.into(), i == pr.sub_look);
+                    pick(RowId::Look(i), tr(l.name).into(), i == pr.sub_look);
                 }
             }
             PanelKind::Help => {
                 for (what, keys) in HELP {
-                    pick(RowId::Key, format!("{what}\u{1}{keys}"), false);
+                    pick(RowId::Key, format!("{}\u{1}{}", tr(what), tr(keys)), false);
                 }
             }
             PanelKind::List => {
@@ -2431,99 +2500,111 @@ impl App {
                 }
             }
             PanelKind::Ask => {
-                pick(RowId::AskYes, "Always".into(), false);
-                pick(RowId::AskLater, "Not now".into(), false);
-                pick(RowId::AskNever, "Never".into(), false);
+                pick(RowId::AskYes, tr("Always").into(), false);
+                pick(RowId::AskLater, tr("Not now").into(), false);
+                pick(RowId::AskNever, tr("Never").into(), false);
+            }
+            PanelKind::Speak => {
+                for (i, l) in lang::ALL.iter().enumerate() {
+                    pick(RowId::SetLang(i), l.name.into(), l.code == lang::now().code);
+                }
+            }
+            PanelKind::SubLang1 | PanelKind::SubLang2 => {
+                let now = pr.sub_langs.get((kind == PanelKind::SubLang2) as usize).map_or("", |l| l);
+                for (i, c) in self.sub_lang_choices(kind).into_iter().enumerate() {
+                    pick(RowId::SetLang(i), if c.is_empty() { tr("None").into() } else { subs::lang_name(c) }, c == now);
+                }
             }
             k => v.extend(self.about_rows(k)),
         }
-        let mut step = |id, label: &str, value: String| v.push(Row { id, label: label.into(), value, step: true, on: false });
+        let mut add = |id, how, label: &str, value: String| v.push(Row { id, label: label.into(), value, how, on: false });
+        let (steps, turn, open) = (How::Steps, How::Turn, How::Open);
+        // Neither on nor off until the question was answered.
+        let maybe = |v: Option<bool>| (How::Switch(v == Some(true)), if v.is_none() { tr("Ask me").to_string() } else { String::new() });
         match kind {
-            PanelKind::Subs => {
-                step(RowId::SubSize, "Size", format!("{:.0}%", pr.sub_scale * 100.0));
-                step(RowId::SubFont, "Font", pr.sub_font.trim_end_matches(" Semibold").into());
-                step(RowId::SubColor, "Colour", style::COLORS[pr.sub_color % style::COLORS.len()].0.into());
-                step(RowId::SubLook, "Style", style::LOOKS[pr.sub_look % style::LOOKS.len()].name.into());
-                step(RowId::SubPlace, "Position", style::PLACES[pr.sub_place % style::PLACES.len()].0.into());
-                step(RowId::SubAlign, "Side", style::SIDES[pr.sub_align % style::SIDES.len()].0.into());
-                step(RowId::SubDelay, "Timing", format!("{:+.1} s", self.num("sub-delay")));
+            PanelKind::Subs => add(RowId::StyleOpen, open, tr("Size, font and position"), String::new()),
+            PanelKind::SubStyle => {
+                add(RowId::SubSize, steps, tr("Size"), format!("{:.0}%", pr.sub_scale * 100.0));
+                add(RowId::SubFont, open, tr("Font"), pr.sub_font.trim_end_matches(" Semibold").into());
+                add(RowId::SubLook, open, tr("Style"), tr(style::LOOKS[pr.sub_look % style::LOOKS.len()].name).into());
+                add(RowId::SubColor, turn, tr("Color"), tr(style::COLORS[pr.sub_color % style::COLORS.len()].0).into());
+                add(RowId::SubPlace, turn, tr("Position"), tr(style::PLACES[pr.sub_place % style::PLACES.len()].0).into());
+                add(RowId::SubAlign, turn, tr("Side"), tr(style::SIDES[pr.sub_align % style::SIDES.len()].0).into());
+                if self.playing {
+                    add(RowId::SubDelay, steps, tr("Timing"), trf("{} s", &[&format!("{:+.1}", self.num("sub-delay"))]));
+                }
             }
             PanelKind::Audio => {
-                step(RowId::Volume, "Volume", format!("{:.0}", self.now.volume));
-                step(RowId::AudDelay, "Timing", format!("{:+.1} s", self.num("audio-delay")));
+                add(RowId::Volume, steps, tr("Volume"), format!("{:.0}", self.now.volume));
+                add(RowId::AudDelay, steps, tr("Timing"), trf("{} s", &[&format!("{:+.1}", self.num("audio-delay"))]));
             }
             PanelKind::Options => {
                 if self.now.kind == Some(Kind::Image) {
-                    step(RowId::Photo, "Time per photo", format!("{} s", pr.photo_secs));
+                    add(RowId::Photo, steps, tr("Time per photo"), trf("{} s", &[&pr.photo_secs]));
                 } else {
-                    step(RowId::Speed, "Speed", format!("{:.2}×", self.now.speed));
+                    add(RowId::Speed, steps, tr("Speed"), format!("{:.2}×", self.now.speed));
                 }
                 if self.now.chapters.len() > 1 {
                     let c = self.num("chapter") as i64 + 1;
-                    step(RowId::Chapter, "Chapter", format!("{} of {}", c.max(1), self.now.chapters.len()));
+                    add(RowId::Chapter, turn, tr("Chapter"), trf("{} of {}", &[&c.max(1), &self.now.chapters.len()]));
                 }
                 if self.now.kind != Some(Kind::Audio) {
-                    step(RowId::Fit, "Picture", FITS[self.now.fit].0.into());
-                    step(RowId::Rotate, "Rotate", format!("{:.0}°", self.num("video-rotate")));
+                    add(RowId::Fit, turn, tr("Picture"), tr(FITS[self.now.fit].0).into());
+                    add(RowId::Rotate, turn, tr("Rotate"), format!("{:.0}°", self.num("video-rotate")));
                 }
-                step(
-                    RowId::Repeat,
-                    "Repeat",
-                    match self.q.repeat {
-                        Repeat::Off => "Off",
-                        Repeat::One => "This one",
-                        Repeat::All => "All",
-                    }
-                    .into(),
-                );
-                step(RowId::Shuffle, "Shuffle", on_off(self.q.shuffled()));
-                step(RowId::AutoNext, "Play the next file", on_off(pr.auto_next));
+                let repeat = match self.q.repeat {
+                    Repeat::Off => tr("Off"),
+                    Repeat::One => tr("This one"),
+                    Repeat::All => tr("All"),
+                };
+                add(RowId::Repeat, turn, tr("Repeat"), repeat.into());
+                add(RowId::Shuffle, How::Switch(self.q.shuffled()), tr("Shuffle"), String::new());
+                add(RowId::AutoNext, How::Switch(pr.auto_next), tr("Play the next file"), String::new());
                 if self.now.kind == Some(Kind::Video) {
-                    v.push(Row { id: RowId::AboutOpen, label: "What is this?".into(), value: "I".into(), step: false, on: false });
+                    add(RowId::AboutOpen, open, tr("What is this?"), "I".into());
                 }
-                v.push(Row { id: RowId::HelpOpen, label: "All shortcuts".into(), value: "F1".into(), step: false, on: false });
+                add(RowId::HelpOpen, open, tr("All shortcuts"), "F1".into());
+            }
+            PanelKind::SubPrefs => {
+                add(RowId::SubsOn, How::Switch(pr.subs_on), tr("Show subtitles"), String::new());
+                add(RowId::SubLang, open, tr("Subtitle language"), pr.sub_langs.first().map_or("English".into(), |l| subs::lang_name(l)));
+                let second = pr.sub_langs.get(1).map_or(tr("None").to_string(), |l| subs::lang_name(l));
+                add(RowId::SubLang2, open, tr("Second choice"), second);
+                if online::key().is_none() {
+                    add(RowId::SubOnline, open, tr("Download missing subtitles"), tr("Needs a key").into());
+                } else {
+                    let (how, v) = maybe(pr.sub_online);
+                    add(RowId::SubOnline, how, tr("Download missing subtitles"), v);
+                }
+                add(RowId::StyleOpen, open, tr("Size, font and position"), String::new());
             }
             PanelKind::Settings => {
-                step(RowId::Fullscreen, "Start full screen", on_off(pr.fullscreen));
-                step(RowId::AutoNext, "Play the next file", on_off(pr.auto_next));
-                step(RowId::SubsOn, "Show subtitles", on_off(pr.subs_on));
-                step(RowId::SubLang, "Subtitle language", pr.sub_langs.first().map_or("English".into(), |l| subs::lang_name(l)));
-                step(RowId::SubLang2, "Second choice", pr.sub_langs.get(1).map_or("None".into(), |l| subs::lang_name(l)));
-                let online = match pr.sub_online {
-                    _ if online::key().is_none() => "Needs a key",
-                    Some(true) => "On",
-                    Some(false) => "Off",
-                    None => "Ask me",
-                };
-                step(RowId::SubOnline, "Download missing subtitles", online.into());
-                let info = match pr.info_online {
-                    Some(true) => "On",
-                    Some(false) => "Off",
-                    None => "Ask me",
-                };
-                step(RowId::AboutOnline, "Look up films and shows", info.into());
-                step(RowId::Photo, "Time per photo", format!("{} s", pr.photo_secs));
+                add(RowId::LangOpen, open, tr("Language"), lang::now().name.into());
+                add(RowId::SubPrefsOpen, open, tr("Subtitles"), String::new());
+                add(RowId::Fullscreen, How::Switch(pr.fullscreen), tr("Start full screen"), String::new());
+                add(RowId::AutoNext, How::Switch(pr.auto_next), tr("Play the next file"), String::new());
+                let (how, v) = maybe(pr.info_online);
+                add(RowId::AboutOnline, how, tr("Look up movies and shows"), v);
+                add(RowId::Photo, steps, tr("Time per photo"), trf("{} s", &[&pr.photo_secs]));
                 if platform::screens() > 1 {
-                    step(RowId::Screen, "Show on", pr.screen.map_or("Main display".into(), |s| format!("Display {}", s + 1)));
+                    let on = pr.screen.map_or(tr("Main display").to_string(), |s| trf("Display {}", &[&(s + 1)]));
+                    add(RowId::Screen, turn, tr("Show on"), on);
                 }
-                step(RowId::AutoUpdate, "Update by itself", on_off(pr.auto_update));
-                let mut push = |id, label: String, value: &str| v.push(Row { id, label, value: value.into(), step: false, on: false });
-                push(
-                    RowId::UpdateNow,
-                    match &self.upd {
-                        Upd::Found(r) => format!("Update to {}", r.version),
-                        Upd::Working(p) => format!("Updating, {p}%"),
-                        Upd::Ready(v, _) => format!("Restart into {v}"),
-                        _ => "Check for updates now".into(),
-                    },
-                    "",
-                );
+                add(RowId::AutoUpdate, How::Switch(pr.auto_update), tr("Update by itself"), String::new());
+                let update = match &self.upd {
+                    Upd::Found(r) => trf("Update to {}", &[&r.version]),
+                    Upd::Working(p) => trf("Updating, {}%", &[&p]),
+                    Upd::Ready(v, _) => trf("Restart into {}", &[&v]),
+                    _ => tr("Check for updates now").into(),
+                };
+                let plain = How::Plain;
+                add(RowId::UpdateNow, plain, &update, String::new());
                 if cfg!(windows) {
-                    push(RowId::DefaultApp, "Make JFP the default player".into(), "");
+                    add(RowId::DefaultApp, plain, tr("Make JFP the default player"), String::new());
                 }
-                push(RowId::HelpOpen, "All shortcuts".into(), "F1");
-                push(RowId::Share, "Share JFP".into(), "");
-                push(RowId::Info, format!("JFP {}", env!("CARGO_PKG_VERSION")), "Free software, GPL-3.0");
+                add(RowId::HelpOpen, open, tr("All shortcuts"), "F1".into());
+                add(RowId::Share, open, tr("Share JFP"), String::new());
+                add(RowId::Info, plain, concat!("JFP ", env!("CARGO_PKG_VERSION")), tr("Free software, GPL-3.0").into());
             }
             _ => {}
         }
@@ -2532,8 +2613,12 @@ impl App {
     fn act_row(&mut self, dir: i32) {
         let Some(i) = self.panel.as_ref().map(|p| p.focus) else { return };
         let Some(r) = self.rows().into_iter().nth(i) else { return };
-        if !r.step && dir != 0 {
-            return;
+        match r.how {
+            // OK says nothing about which way.
+            How::Steps if dir == 0 => return,
+            How::Plain if dir != 0 => return,
+            How::Open if dir < 0 => return,
+            _ => {}
         }
         match r.id {
             RowId::SubOff => self.choose_sub(None),
@@ -2584,18 +2669,53 @@ impl App {
                 }
             }
             RowId::Info | RowId::Key => {}
-            RowId::HelpOpen => self.open_panel(PanelKind::Help),
+            RowId::HelpOpen => {
+                self.open_panel(PanelKind::Help);
+                self.help_from_menu = true;
+            }
             id if self.about_act(id) => {}
             RowId::Font(_) | RowId::Look(_) => {
                 // A click lands here without passing over the row first.
                 self.preview();
                 self.close_panel();
             }
-            RowId::SubFont if dir == 0 => self.open_panel(PanelKind::Fonts),
-            RowId::SubLook if dir == 0 => self.open_panel(PanelKind::Looks),
+            RowId::SubFont => self.open_panel(PanelKind::Fonts),
+            RowId::SubLook => self.open_panel(PanelKind::Looks),
+            RowId::StyleOpen => self.open_panel(PanelKind::SubStyle),
+            RowId::SubPrefsOpen => self.open_panel(PanelKind::SubPrefs),
+            RowId::LangOpen => self.open_panel(PanelKind::Speak),
+            RowId::SubLang => self.open_panel(PanelKind::SubLang1),
+            RowId::SubLang2 => self.open_panel(PanelKind::SubLang2),
+            RowId::SetLang(n) => self.set_lang(n),
             id => self.adjust(id, if dir == 0 { 1 } else { dir }),
         }
         self.dirty = true;
+    }
+    /// Languages on offer in the two subtitle lists. The second list starts with "none" and leaves out the first choice.
+    fn sub_lang_choices(&self, k: PanelKind) -> Vec<&'static str> {
+        let first = self.store.prefs.sub_langs.first().map_or("en", |l| l);
+        let none = (k == PanelKind::SubLang2).then_some("");
+        none.into_iter().chain(subs::codes().into_iter().filter(|c| k == PanelKind::SubLang1 || *c != first)).collect()
+    }
+    fn set_lang(&mut self, n: usize) {
+        let Some(k) = self.panel.as_ref().map(|p| p.kind) else { return };
+        if k == PanelKind::Speak {
+            lang::speak(lang::ALL.get(n).map_or("en", |l| l.code));
+            self.store.prefs.lang = lang::now().code.into();
+            // Every page below was written in the old language.
+            self.pages.truncate(1);
+            self.refresh();
+            self.bitmaps.clear();
+        } else if let Some(c) = self.sub_lang_choices(k).get(n).copied() {
+            let old = &self.store.prefs.sub_langs;
+            let (first, second) = if k == PanelKind::SubLang1 {
+                (c.to_string(), old.get(1).cloned().filter(|l| l != c))
+            } else {
+                (old.first().cloned().unwrap_or_else(|| "en".into()), (!c.is_empty()).then(|| c.to_string()))
+            };
+            self.store.prefs.sub_langs = std::iter::once(first).chain(second).collect();
+        }
+        self.close_panel();
     }
     fn adjust(&mut self, id: RowId, d: i32) {
         let df = d as f64;
@@ -2607,18 +2727,10 @@ impl App {
                 self.m.set("sub-scale", &s.to_string());
                 String::new()
             }
-            RowId::SubFont => {
-                let all = style::fonts();
-                let cur = all.iter().position(|f| *f == self.store.prefs.sub_font).unwrap_or(0) as i32;
-                self.store.prefs.sub_font = all[(cur + d).rem_euclid(all.len() as i32) as usize].clone();
-                self.style_subs();
-                String::new()
-            }
-            RowId::SubColor | RowId::SubLook | RowId::SubPlace | RowId::SubAlign => {
+            RowId::SubColor | RowId::SubPlace | RowId::SubAlign => {
                 let p = &mut self.store.prefs;
                 let (v, n) = match id {
                     RowId::SubColor => (&mut p.sub_color, style::COLORS.len()),
-                    RowId::SubLook => (&mut p.sub_look, style::LOOKS.len()),
                     RowId::SubPlace => (&mut p.sub_place, style::PLACES.len()),
                     _ => (&mut p.sub_align, style::SIDES.len()),
                 };
@@ -2630,7 +2742,12 @@ impl App {
                 let p = if id == RowId::SubDelay { "sub-delay" } else { "audio-delay" };
                 let v = ((self.num(p) * 10.0).round() + df) / 10.0;
                 self.m.set(p, &v.to_string());
-                format!("{} {v:+.1} s", if id == RowId::SubDelay { "Subtitle timing" } else { "Sound timing" })
+                let v = format!("{v:+.1}");
+                if id == RowId::SubDelay {
+                    trf("Subtitle timing {} s", &[&v])
+                } else {
+                    trf("Sound timing {} s", &[&v])
+                }
             }
             RowId::Volume => {
                 self.volume(5.0 * df);
@@ -2640,7 +2757,7 @@ impl App {
                 let v = ((self.now.speed * 20.0).round() + df * if self.now.speed >= 2.0 { 10.0 } else { 5.0 }).clamp(5.0, 80.0) / 20.0;
                 self.now.speed = v;
                 self.m.set("speed", &v.to_string());
-                format!("Speed {v:.2}×")
+                trf("Speed {}×", &[&format!("{v:.2}")])
             }
             RowId::Fit => {
                 self.now.fit = (self.now.fit as i32 + d).rem_euclid(3) as usize;
@@ -2652,7 +2769,7 @@ impl App {
             RowId::Rotate => {
                 let v = (self.num("video-rotate") as i32 + 90 * d).rem_euclid(360);
                 self.m.set("video-rotate", &v.to_string());
-                format!("Rotated {v}°")
+                trf("Rotated {}°", &[&v])
             }
             RowId::Repeat => {
                 let all = [Repeat::Off, Repeat::One, Repeat::All];
@@ -2695,24 +2812,6 @@ impl App {
                 self.store.prefs.auto_update ^= true;
                 String::new()
             }
-            RowId::SubLang => {
-                let codes = subs::codes();
-                let cur = self.store.prefs.sub_langs.first().and_then(|l| codes.iter().position(|c| c == l)).unwrap_or(0) as i32;
-                let c = codes[(cur + d).rem_euclid(codes.len() as i32) as usize];
-                // The second choice stays; languages that were only stepped over don't.
-                let second = self.store.prefs.sub_langs.get(1).cloned().filter(|l| l != c);
-                self.store.prefs.sub_langs = std::iter::once(c.to_string()).chain(second).collect();
-                String::new()
-            }
-            RowId::SubLang2 => {
-                let first = self.store.prefs.sub_langs.first().cloned().unwrap_or_else(|| "en".into());
-                // "None", then every language but the first choice.
-                let codes: Vec<&str> = std::iter::once("").chain(subs::codes().into_iter().filter(|c| *c != first)).collect();
-                let cur = self.store.prefs.sub_langs.get(1).and_then(|l| codes.iter().position(|c| c == l)).unwrap_or(0) as i32;
-                let c = codes[(cur + d).rem_euclid(codes.len() as i32) as usize];
-                self.store.prefs.sub_langs = std::iter::once(first).chain((!c.is_empty()).then(|| c.to_string())).collect();
-                String::new()
-            }
             RowId::AboutOnline => {
                 self.store.prefs.info_online = Some(self.store.prefs.info_online != Some(true));
                 String::new()
@@ -2722,9 +2821,9 @@ impl App {
                     let copied = self.m.get("clipboard/text").as_str().unwrap_or("").trim().to_string();
                     if online::save_key(&copied) {
                         self.store.prefs.sub_online = Some(true);
-                        self.say("Key saved. Missing subtitles are found from now on");
+                        self.say(tr("Key saved. Missing subtitles are found from now on"));
                     } else if d > 0 {
-                        self.say("Copy your free API key from the page that opened, then press this again");
+                        self.say(tr("Copy your free API key from the page that opened, then press this again"));
                         platform::open_page("https://www.opensubtitles.com/en/consumers");
                         self.m.set("fullscreen", "no");
                     }
@@ -2794,18 +2893,39 @@ impl App {
         } else if self.playing {
             self.draw_player(&mut d, w, h, &mut slots);
         } else if self.panel.is_some() {
-            self.draw_panel(&mut d, w, h, true, &mut slots);
+            self.mirrored(&mut d, w, &mut slots, |a, d, s| a.draw_panel(d, w, h, true, s));
         } else {
-            self.draw_page(&mut d, w, h, &mut slots);
+            self.mirrored(&mut d, w, &mut slots, |a, d, s| a.draw_page(d, w, h, s));
         }
-        self.draw_top(&mut d, w);
-        self.draw_toast(&mut d, w);
+        self.mirrored(&mut d, w, &mut slots, |a, d, _| a.draw_top(d, w));
+        self.mirrored(&mut d, w, &mut slots, |a, d, _| a.draw_toast(d, w));
         self.draw_volume(&mut d, w);
         let out = std::mem::take(&mut d.out);
         drop(d);
         self.fonts = fonts;
         self.m.cmd(&["osd-overlay", "1", "ass-events", &out, &format!("{w:.0}"), &format!("{h:.0}"), "0", "no", "no"]).ok();
         self.place(slots);
+    }
+    /// Draw, and turn everything around for a language written from right to left. What was drawn stays where the eye
+    /// of its reader looks first, and so do the places that can be clicked. The player's own controls are never turned:
+    /// time runs from left to right everywhere.
+    fn mirrored(&mut self, d: &mut Draw, w: f32, slots: &mut Vec<Slot>, f: impl FnOnce(&mut App, &mut Draw, &mut Vec<Slot>)) {
+        let (hits, pics) = (self.hits.len(), slots.len());
+        d.mirror = lang::now().rtl.then_some(w);
+        f(self, d, slots);
+        if d.mirror.take().is_some() {
+            for h in &mut self.hits[hits..] {
+                h.0 = draw::flip(h.0, Some(w));
+            }
+            for s in &mut slots[pics..] {
+                s.x = self.px.0 as i32 - s.x - s.w as i32;
+            }
+        }
+    }
+    /// Words on the update button, and how wide that makes it.
+    fn update_button(&self) -> (&'static str, f32) {
+        let label = if matches!(self.upd, Upd::Ready(..)) { tr("Restart to update") } else { tr("Update") };
+        (label, self.type_.width(label, 24.0, W::Semi) + 78.0)
     }
     /// Back on the left, the window's buttons on the right.
     fn draw_top(&mut self, d: &mut Draw, w: f32) {
@@ -2816,7 +2936,7 @@ impl App {
         // On a picture the buttons need ground to stand on.
         let ground = self.playing && !menu;
         let mut put = |app: &mut App, t: Top, r: Rect, far: Rect, on: bool| {
-            let over = app.mouse_in && !app.pointer_hidden && far.has(app.mouse.0, app.mouse.1);
+            let over = app.mouse_in && !app.pointer_hidden && far.has(app.at().0, app.at().1);
             if on {
                 d.round(r, 12.0, draw::ACCENT, 1.0);
             } else if over {
@@ -2834,7 +2954,7 @@ impl App {
                 Top::Close => icon::CLOSE,
             };
             if t == Top::Update {
-                let label = if matches!(app.upd, Upd::Ready(..)) { "Restart to update" } else { "Update" };
+                let (label, _) = app.update_button();
                 d.icon(ic, r.x + 30.0, r.cy(), 26.0, if on { ink } else { draw::ACCENT });
                 d.text(r.x + 54.0, r.cy(), 24.0, W::Semi, ink, Al::Left, label);
             } else {
@@ -2846,15 +2966,7 @@ impl App {
         let b = self.top_buttons();
         let mut x = w - 24.0;
         for (i, t) in b.iter().enumerate().rev() {
-            let bw = if *t == Top::Update {
-                if matches!(self.upd, Upd::Ready(..)) {
-                    270.0
-                } else {
-                    150.0
-                }
-            } else {
-                size
-            };
+            let bw = if *t == Top::Update { self.update_button().1 } else { size };
             x -= bw;
             let r = Rect::new(x, y, bw, size);
             // The last one reaches into the corner: throw the mouse there and click.
@@ -2929,9 +3041,8 @@ impl App {
         }
 
         let time = jiff::ZonedDateTime::now().strftime("%H:%M").to_string();
-        let edge = w
-            - self.top_width()
-            - if matches!(self.upd, Upd::Ready(..)) { 214.0 } else { 94.0 * matches!(self.upd, Upd::Found(_)) as u8 as f32 };
+        let b = self.top_buttons();
+        let edge = w - self.top_width() - if b.contains(&Top::Update) { self.update_button().1 - 56.0 } else { 0.0 };
         d.text(edge - 20.0, TOP, 26.0, W::Reg, draw::MID, Al::Right, &time);
         if page.dir.is_none() {
             self.draw_logo(d, m, TOP);
@@ -2946,7 +3057,7 @@ impl App {
             d.text(m, head + y - page.scroll, 24.0, W::Semi, draw::MID, Al::Left, &page.sections[*i]);
         }
         if page.cards.is_empty() {
-            d.text(m, head + 30.0, 28.0, W::Reg, draw::MID, Al::Left, page.empty);
+            d.text(m, head + 30.0, 28.0, W::Reg, draw::MID, Al::Left, &page.empty);
         }
         let mut want = Vec::new();
         for (i, r) in l.cards.iter().enumerate() {
@@ -3013,7 +3124,7 @@ impl App {
             d.round(Rect::new(cx - 170.0, cy - 170.0, 340.0, 340.0), 170.0, draw::MARK, 1.0);
             d.icon(icon::MARK, cx + 4.0, cy, 210.0, draw::ACCENT);
             d.text(m, 226.0, 76.0, W::Semi, draw::HI, Al::Left, "Just F* Play");
-            d.text(m, 302.0, 30.0, W::Reg, draw::MID, Al::Left, "Drop a file, paste a link, or pick a place.");
+            d.text(m, 302.0, 30.0, W::Reg, draw::MID, Al::Left, tr("Drop a file, paste a link, or pick a place."));
             return;
         };
         // Pictures sit above drawn text, so this one starts below the top bar.
@@ -3021,7 +3132,7 @@ impl App {
         if let Some(Some(img)) = self.pics.get(&pic) {
             let key = format!("hero|{}|{bw}x{bh}", pic.display());
             if !self.bitmaps.contains_key(&key) {
-                let b = backdrop(img, bw, bh);
+                let b = backdrop(img, bw, bh, lang::now().rtl);
                 self.bitmaps.insert(key.clone(), b);
             }
             slots.push(Slot { key, x: (w * s) as i32 - bw as i32, y: (BAR * s) as i32, w: bw, h: bh, skip: 0 });
@@ -3048,7 +3159,7 @@ impl App {
             }
         }
         // The same yellow as the focus ring: OK does this.
-        let label = if c.progress > 0.0 && c.sub.ends_with("left") { "Resume" } else { "Play" };
+        let label = if c.progress > 0.0 { tr("Resume") } else { tr("Play") };
         let on = page.cards.get(page.focus).is_some_and(|f| f.pic.is_some());
         let r = Rect::new(m, if known.is_some() { 340.0 } else { 322.0 }, d.fonts.width(label, 30.0, W::Semi) + 104.0, 68.0);
         d.round(r, 12.0, if on { draw::ACCENT } else { draw::RAISED }, 1.0);
@@ -3151,12 +3262,12 @@ impl App {
         }
         if let (Some(o), true) = (self.offer(), self.panel.is_none()) {
             let label = match o {
-                Offer::Skip(episodes::Part::Intro, _) => "Skip intro".to_string(),
-                Offer::Skip(episodes::Part::Recap, _) => "Skip recap".to_string(),
-                Offer::Skip(episodes::Part::Credits, _) => "Skip credits".to_string(),
+                Offer::Skip(episodes::Part::Intro, _) => tr("Skip intro").to_string(),
+                Offer::Skip(episodes::Part::Recap, _) => tr("Skip recap").to_string(),
+                Offer::Skip(episodes::Part::Credits, _) => tr("Skip credits").to_string(),
                 Offer::Next => {
                     let next = self.q.next().and_then(|i| self.q.items.get(i)).map(|s| pretty(&s.key())).unwrap_or_default();
-                    format!("Next: {next}")
+                    trf("Next: {}", &[&next])
                 }
             };
             let t = d.fonts.cut(&label, 28.0, W::Semi, w * 0.4);
@@ -3183,11 +3294,11 @@ impl App {
             }
         }
         if self.now.buffering {
-            d.text(w / 2.0, h / 2.0, 30.0, W::Semi, draw::HI, Al::Center, "Loading…");
+            d.text(w / 2.0, h / 2.0, 30.0, W::Semi, draw::HI, Al::Center, tr("Loading…"));
         }
         if self.panel.is_some() {
             slots.clear();
-            self.draw_panel(d, w, h, false, slots);
+            self.mirrored(d, w, slots, |a, d, s| a.draw_panel(d, w, h, false, s));
         }
     }
 
@@ -3246,7 +3357,7 @@ impl App {
         let btns = self.buttons();
         let left = btns.iter().position(|b| *b == Btn::Vol).or_else(|| btns.iter().position(|b| *b == Btn::Next)).map_or(3, |i| i + 1);
         let episodic = self.episodic();
-        let volume = if self.now.mute { "Muted".to_string() } else { format!("Volume {:.0}", self.now.volume) };
+        let volume = if self.now.mute { tr("Muted").to_string() } else { trf("Volume {}", &[&format!("{:.0}", self.now.volume)]) };
         // Less room, tighter steps; in a small window the time moves up beside the title.
         let (tight, small) = (w < 1800.0, w < 1460.0);
         let step = if small {
@@ -3268,20 +3379,20 @@ impl App {
                 d.round(r, 34.0, draw::ACCENT, 1.0);
             }
             let (ic, label) = match b {
-                Btn::Prev => (icon::PREV, "Previous"),
-                Btn::Play if self.now.pause => (icon::PLAY, "Play"),
-                Btn::Play => (icon::PAUSE, "Pause"),
-                Btn::Stop => (icon::STOP, "Stop"),
-                Btn::Next => (icon::NEXT, "Next"),
-                Btn::Back10 => (icon::BACK10, "Back 10 seconds"),
-                Btn::Fwd10 => (icon::FWD10, "Forward 10 seconds"),
-                Btn::List => (icon::LIST, if episodic { "Episodes" } else { "Up next" }),
-                Btn::Info => (icon::INFO, "What is this?"),
-                Btn::Subs => (icon::SUBS, "Subtitles"),
-                Btn::Audio => (icon::AUDIO, "Sound track"),
+                Btn::Prev => (icon::PREV, tr("Previous")),
+                Btn::Play if self.now.pause => (icon::PLAY, tr("Play")),
+                Btn::Play => (icon::PAUSE, tr("Pause")),
+                Btn::Stop => (icon::STOP, tr("Stop")),
+                Btn::Next => (icon::NEXT, tr("Next")),
+                Btn::Back10 => (icon::BACK10, tr("Back 10 seconds")),
+                Btn::Fwd10 => (icon::FWD10, tr("Forward 10 seconds")),
+                Btn::List => (icon::LIST, if episodic { tr("Episodes") } else { tr("Up next") }),
+                Btn::Info => (icon::INFO, tr("What is this?")),
+                Btn::Subs => (icon::SUBS, tr("Subtitles")),
+                Btn::Audio => (icon::AUDIO, tr("Sound track")),
                 Btn::Vol => (if self.now.mute || self.now.volume < 1.0 { icon::MUTED } else { icon::VOLUME }, volume.as_str()),
-                Btn::Options => (icon::TUNE, "Options"),
-                Btn::Full => (icon::FULL, if self.now.full { "Window" } else { "Full screen" }),
+                Btn::Options => (icon::TUNE, tr("Options")),
+                Btn::Full => (icon::FULL, if self.now.full { tr("Window") } else { tr("Full screen") }),
             };
             d.icon(ic, x, by, size, if on { draw::BG } else { draw::HI });
             if on {
@@ -3311,27 +3422,24 @@ impl App {
         // Where you are
         let tx = m + step * left as f32 + 8.0 + vol_room;
         let pos = if image || self.now.dur <= 0.0 { String::new() } else { format!("{} / {}", clock(self.now.time), clock(self.now.dur)) };
-        let mut line = pos;
         let right = w - m - step * (btns.len() - left) as f32;
-        if self.q.items.len() > 1 {
-            let of = format!("{} of {}", self.q.at + 1, self.q.items.len());
-            let both = if line.is_empty() { of } else { format!("{line}   {of}") };
-            // A narrow window keeps the time and drops the count.
-            if line.is_empty() || d.fonts.width(&both, 26.0, W::Reg) < right - tx - 30.0 {
-                line = both;
-            }
-        }
+        let of = if self.q.items.len() > 1 { trf("{} of {}", &[&(self.q.at + 1), &self.q.items.len()]) } else { String::new() };
         if small && !image {
             if !hover {
-                d.text(w - m, ty - 52.0, 26.0, W::Reg, draw::HI, Al::Right, &line);
+                d.text(w - m, ty - 52.0, 26.0, W::Reg, draw::HI, Al::Right, &pos);
             }
             return;
         }
-        d.text(tx, by, 26.0, W::Reg, draw::HI, Al::Left, &d.fonts.cut(&line, 26.0, W::Reg, right - tx - 30.0));
+        d.text(tx, by, 26.0, W::Reg, draw::HI, Al::Left, &pos);
+        // A narrow window keeps the time and drops the count. Two texts, so that each reads in its own direction.
+        let after = if pos.is_empty() { tx } else { tx + d.fonts.width(&pos, 26.0, W::Reg) + 22.0 };
+        if !of.is_empty() && after + d.fonts.width(&of, 26.0, W::Reg) < right - 30.0 {
+            d.text(after, by, 26.0, W::Reg, draw::HI, Al::Left, &of);
+        }
         if !image && self.now.dur > 600.0 && right - tx > 720.0 {
             let left = ((self.now.dur - self.now.time).max(0.0) / self.now.speed.max(0.1)) as i64;
             let end = jiff::ZonedDateTime::now().saturating_add(jiff::SignedDuration::from_secs(left));
-            d.text(right - 20.0, by, 26.0, W::Reg, draw::MID, Al::Right, &format!("Ends {}", end.strftime("%H:%M")));
+            d.text(right - 20.0, by, 26.0, W::Reg, draw::MID, Al::Right, &trf("Ends {}", &[&end.strftime("%H:%M")]));
         }
     }
     fn hits_bar(&self, w: f32, ty: f32, m: f32) -> Rect {
@@ -3359,26 +3467,37 @@ impl App {
         let (ix, iw) = if page { (x, pw) } else { (x + 24.0, pw - 48.0) };
         let mut about_title = None;
         let title = match p_kind {
-            PanelKind::Subs => "Subtitles",
-            PanelKind::Audio => "Sound",
-            PanelKind::Options => "Options",
-            PanelKind::Settings => "Settings",
-            PanelKind::Ask => "Look things up online?",
-            PanelKind::List if self.episodic() => "Episodes",
-            PanelKind::List => "Up next",
-            PanelKind::Fonts => "Subtitle font",
-            PanelKind::Looks => "Subtitle style",
-            PanelKind::Help => "Shortcuts",
+            PanelKind::Subs => tr("Subtitles"),
+            PanelKind::Audio => tr("Sound"),
+            PanelKind::Options => tr("Options"),
+            PanelKind::Settings => tr("Settings"),
+            PanelKind::Ask => tr("Look things up online?"),
+            PanelKind::List if self.episodic() => tr("Episodes"),
+            PanelKind::List => tr("Up next"),
+            PanelKind::SubStyle => tr("Subtitle settings"),
+            PanelKind::SubPrefs => tr("Subtitles"),
+            PanelKind::Speak => tr("Language"),
+            PanelKind::SubLang1 => tr("Subtitle language"),
+            PanelKind::SubLang2 => tr("Second choice"),
+            PanelKind::Fonts => tr("Subtitle font"),
+            PanelKind::Looks => tr("Subtitle style"),
+            PanelKind::Help => tr("Shortcuts"),
             k => about_title.get_or_insert_with(|| self.about_title(k)).as_str(),
         };
-        let size = if page { 40.0 } else { 36.0 };
-        let title = d.fonts.cut(title, size, W::Semi, iw - if page { 20.0 } else { 40.0 + self.top_width() });
+        let room = iw - if page { 20.0 } else { 40.0 + self.top_width() };
+        let mut size: f32 = if page { 40.0 } else { 36.0 };
+        // Some languages need longer words for the same thing.
+        while size > 26.0 && d.fonts.width(title, size, W::Semi) > room {
+            size -= 2.0;
+        }
+        let title = d.fonts.cut(title, size, W::Semi, room);
         d.text(if page { ix.max(104.0) } else { ix + 52.0 }, TOP, size, W::Semi, draw::HI, Al::Left, &title);
         // Everything below the title scrolls as one.
         const RH: f32 = 66.0;
         let (words, top) = self.about_words(p_kind, iw - 40.0);
         let (from, to) = (100.0, h - 16.0);
-        let end = top + rows.len() as f32 * RH + if p_kind == PanelKind::Ask { 260.0 } else { 0.0 };
+        let note = if p_kind == PanelKind::Ask { self.type_.wrap(tr(ASK), 24.0, W::Reg, iw - 40.0, 20) } else { vec![] };
+        let end = top + rows.len() as f32 * RH + if note.is_empty() { 0.0 } else { 40.0 + 34.0 * note.len() as f32 };
         let most = (end - to).max(0.0);
         let Some(p) = &mut self.panel else { return };
         if std::mem::take(&mut p.reveal) && !rows.is_empty() {
@@ -3421,37 +3540,74 @@ impl App {
             }
             if matches!(
                 r.id,
-                RowId::SubOff | RowId::Sub(_) | RowId::Aud(_) | RowId::Go(_) | RowId::Font(_) | RowId::Look(_) | RowId::Match(_)
+                RowId::SubOff
+                    | RowId::Sub(_)
+                    | RowId::Aud(_)
+                    | RowId::Go(_)
+                    | RowId::Font(_)
+                    | RowId::Look(_)
+                    | RowId::Match(_)
+                    | RowId::SetLang(_)
             ) {
                 if r.on {
                     d.icon(if matches!(r.id, RowId::Go(_)) { icon::PLAY } else { icon::CHECK }, lx + 12.0, b.cy(), 26.0, draw::PURPLE);
                 }
                 lx += 40.0;
             }
-            let val = if r.step && on { format!("‹  {}  ›", r.value) } else { r.value.clone() };
+            // The way on, the two buttons or the switch stand at the end of the row; the value stands before them.
+            let (end, y) = (b.x + b.w - 14.0, b.y.max(from));
+            self.hits.push((Rect::new(b.x, y, b.w, (b.y + b.h).min(to) - y), Hit::Row(i)));
+            let (val, vx, al) = match r.how {
+                How::Steps | How::Turn => {
+                    let pair = if r.how == How::Steps { (icon::MINUS, icon::PLUS) } else { (icon::LESS, icon::MORE) };
+                    let val = d.fonts.cut(&r.value, 26.0, W::Reg, b.w * 0.36);
+                    // Wide enough that the buttons stay put while the value changes.
+                    let room = d.fonts.width(&val, 26.0, W::Reg).max(if r.how == How::Steps { 92.0 } else { b.w * 0.24 }) + 20.0;
+                    for (x, ic, dir) in [(end - 48.0, pair.1, 1), (end - 96.0 - room, pair.0, -1)] {
+                        let k = Rect::new(x, b.cy() - 24.0, 48.0, 48.0);
+                        let over = self.mouse_in && !self.pointer_hidden && k.has(self.at().0, self.at().1);
+                        d.round(k, 10.0, if over { draw::ACCENT } else { draw::LINE }, 1.0);
+                        d.icon(ic, k.cx(), k.cy(), 26.0, if over { draw::BG } else { draw::HI });
+                        let top = k.y.max(from);
+                        self.hits.push((Rect::new(k.x - 4.0, top, k.w + 8.0, ((k.y + k.h).min(to) - top).max(0.0)), Hit::Step(i, dir)));
+                    }
+                    (val, end - 48.0 - room / 2.0, Al::Center)
+                }
+                How::Switch(yes) => {
+                    let k = Rect::new(end - 66.0, b.cy() - 17.0, 60.0, 34.0);
+                    d.round(k, 17.0, if yes { draw::PURPLE } else { draw::LINE }, 1.0);
+                    let x = if yes { k.x + k.w - 30.0 } else { k.x + 4.0 };
+                    d.round(Rect::new(x, k.y + 4.0, 26.0, 26.0), 13.0, if yes { draw::HI } else { draw::MID }, 1.0);
+                    (r.value.clone(), k.x - 16.0, Al::Right)
+                }
+                How::Open => {
+                    d.icon(icon::MORE, end - 16.0, b.cy(), 24.0, if on { draw::HI } else { draw::MID });
+                    (r.value.clone(), end - 40.0, Al::Right)
+                }
+                How::Plain => (r.value.clone(), b.x + b.w - 20.0, Al::Right),
+            };
             let val = d.fonts.cut(&val, 26.0, W::Reg, (b.w - 60.0) * if matches!(r.id, RowId::Who(_)) { 0.42 } else { 0.6 });
             let vw = d.fonts.width(&val, 26.0, W::Reg);
-            let label = d.fonts.cut(&r.label, 26.0, W::Semi, b.x + b.w - lx - vw - 40.0);
+            let until = match (r.how, val.is_empty()) {
+                (How::Steps | How::Turn, _) => self.hits.last().map_or(end, |h| h.0.x),
+                (_, true) => vx,
+                _ => vx - vw,
+            };
+            let label = d.fonts.cut(&r.label, 26.0, W::Semi, until - lx - 20.0);
             let ink = if on || r.on { draw::HI } else { draw::MID };
             match (&r.id, &faces) {
                 // Each font's name is written in that font.
                 (RowId::Font(n), Some(f)) => d.text_in(&f[*n], lx, b.cy(), 28.0, ink, Al::Left, &label),
                 _ => d.text(lx, b.cy(), 26.0, W::Semi, ink, Al::Left, &label),
             }
-            d.text(b.x + b.w - 20.0, b.cy(), 26.0, W::Reg, if on { draw::HI } else { draw::MID }, Al::Right, &val);
-            let y = b.y.max(from);
-            self.hits.push((Rect::new(b.x, y, b.w, (b.y + b.h).min(to) - y), Hit::Row(i)));
+            d.text(vx, b.cy(), 26.0, W::Reg, if on { draw::HI } else { draw::MID }, al, &val);
+            // How they look is another matter than which ones show.
+            if r.id == RowId::StyleOpen {
+                d.rect(Rect::new(b.x + 20.0, b.y - 4.0, b.w - 40.0, 1.5), draw::LINE, 1.0);
+            }
         }
         if p_kind == PanelKind::Ask {
             let y = top + RH * rows.len() as f32 + 40.0 - scroll;
-            let note = [
-                "Story, cast and tropes of what you watch,",
-                "and subtitles when a video has none for you.",
-                "JFP sends its name to TVmaze, Wikipedia and",
-                "All The Tropes. For subtitles, OpenSubtitles",
-                "also gets a fingerprint of the file.",
-                "Change it any time in Settings.",
-            ];
             for (i, line) in note.iter().enumerate() {
                 d.text(ix + 20.0, y + 34.0 * i as f32, 22.0, W::Reg, draw::MID, Al::Left, line);
             }
@@ -3480,13 +3636,15 @@ impl App {
                 c += 1;
             }
         }
-        d.text(w / 2.0, y + side + 64.0, 44.0, W::Semi, draw::HI, Al::Center, "Scan to get JFP");
+        d.text(w / 2.0, y + side + 64.0, 44.0, W::Semi, draw::HI, Al::Center, tr("Scan to get JFP"));
         d.text(w / 2.0, y + side + 120.0, 28.0, W::Reg, draw::MID, Al::Center, update::PAGE.trim_start_matches("https://"));
-        d.text(w / 2.0, y + side + 166.0, 28.0, W::Reg, draw::MID, Al::Center, "Free and open source. No ads, no account.");
+        d.text(w / 2.0, y + side + 166.0, 28.0, W::Reg, draw::MID, Al::Center, tr("Free and open source. No ads, no account."));
     }
 }
 /// Decode on the graphics card wherever that is known to be safe.
 const HWDEC: &str = "auto-safe";
+/// What "Look things up online?" means.
+const ASK: &str = "Story, cast and tropes of what you watch, and subtitles when a video has none for you. JFP sends its name to TVmaze, Wikipedia and All The Tropes. For subtitles, OpenSubtitles also gets a fingerprint of the file. Change it any time in Settings.";
 const HEADER: f32 = 132.0;
 /// Middle line of everything in the top bar.
 const TOP: f32 = 56.0;
@@ -3495,7 +3653,7 @@ const TOP: f32 = 56.0;
 const BAR: f32 = 92.0;
 
 /// A large picture that melts into the background on its left, at its head and at its foot.
-fn backdrop(img: &RgbImage, w: usize, h: usize) -> Vec<u8> {
+fn backdrop(img: &RgbImage, w: usize, h: usize, turned: bool) -> Vec<u8> {
     let k = (w as f32 / img.width() as f32).max(h as f32 / img.height() as f32);
     let (fw, fh) = ((img.width() as f32 * k).ceil() as u32, (img.height() as f32 * k).ceil() as u32);
     let big = image::imageops::resize(img, fw.max(w as u32), fh.max(h as u32), image::imageops::FilterType::CatmullRom);
@@ -3508,7 +3666,7 @@ fn backdrop(img: &RgbImage, w: usize, h: usize) -> Vec<u8> {
     for y in 0..h {
         let fy = ease((h - y) as f32 / (h as f32 * 0.5)) * ease(y as f32 / (h as f32 * 0.22));
         for x in 0..w {
-            let a = ease(x as f32 / (w as f32 * 0.6)) * fy * 0.95;
+            let a = ease(if turned { w - 1 - x } else { x } as f32 / (w as f32 * 0.6)) * fy * 0.95;
             let c = big.get_pixel(x as u32 + ox, y as u32 + oy).0;
             out.extend([c[2], c[1], c[0], 255].map(|v| (v as f32 * a) as u8));
         }
@@ -3576,6 +3734,8 @@ enum Step {
     Open(String),
     /// Move the pointer to this part of the volume bar, wherever the window puts it.
     AtVolume(f32),
+    /// Open this menu, wherever its button is in this window.
+    SubStyle,
     Exit(i32),
 }
 impl Script {
@@ -3647,6 +3807,7 @@ impl Script {
             "do" => {
                 m.cmd(&arg.split(' ').collect::<Vec<_>>()).ok();
             }
+            "subtitle-settings" => out = Step::SubStyle,
             "at-volume" => out = Step::AtVolume(arg.parse().unwrap_or(0.5)),
             "shot" => {
                 // mpv can't picture the window while nothing plays; that says nothing about JFP.

@@ -31,7 +31,13 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 - [x] Tropes, with spoilers behind a press
 - [x] Stories on the home screen
 
-## 0.4: Trust
+## 0.4: In your language (done)
+
+- [x] 15 interface languages, mirrored for Hebrew and Arabic
+- [x] Menus with visible buttons, and Back, Stop and Close by mouse
+- [x] Damaged films play on
+
+## 0.5: Trust
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -41,7 +47,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Hardware test round | HDR TVs, gamepads, remotes and two-screen setups are only checked on few machines | M | [docs/TESTING.md](docs/TESTING.md) has a filled-in table |
 | Crash reports you can read | Today there is only a log | S | After a crash JFP offers to open a pre-filled issue. Nothing is sent by itself |
 
-## 0.5: The best TV player
+## 0.6: The best TV player
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -52,7 +58,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Sleep timer | It is a bedroom feature | S | End of this episode, 30, 60, 90 minutes |
 | Kids' lock | Small hands on the remote | S | Hold OK for three seconds to turn it off |
 
-## 0.6: Subtitles nobody else gets right
+## 0.7: Subtitles nobody else gets right
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -61,7 +67,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Two languages at once | For learners | S | Second track on top |
 | Spoken subtitles | For people who can't read them | M | Uses the Windows voice, one switch |
 
-## 0.7: From the phone and the network
+## 0.8: From the phone and the network
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -70,11 +76,11 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Network folders | NAS in the home screen | M | Windows shares show up under *Play from* and wake the NAS |
 | DLNA | TVs and older servers | M | Browse and play, never serve |
 
-## 0.8: Reach
+## 0.9: Reach
 
 | Item | Why | Size |
 |---|---|---|
-| Hebrew, Arabic and other interface languages, mirrored where needed | The interface is English only | M |
+| Stories in your language | Wikipedia has them in many; JFP asks only the English one | M |
 | Screen reader and high-contrast support | The interface is drawn, so Windows can't read it yet | L |
 | Linux release (Flatpak, AppImage) | It already builds and runs | M |
 | Windows on ARM | mpv ships the engine | S |

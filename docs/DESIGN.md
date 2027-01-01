@@ -13,6 +13,8 @@ Read from three metres, used with five buttons.
 - **Motion explains, nothing decorates.** Controls fade in 180 ms, a pause flashes its symbol for 450 ms. No idle animation.
 - **Every screen works with arrows, OK and Back.** Left and right change a value, OK confirms, Back always goes one step up.
 - **With a mouse it behaves like everything else.** The wheel scrolls and never selects. Back is a button you can see, in every menu and over every film. Close sits in the top right corner. Nothing is reachable by right-click alone.
+- **A value shows how it changes.** Minus and plus for numbers, two arrows for choices, a switch for on and off, one arrow for what leads on. A click on the name changes nothing.
+- **Right-to-left languages turn everything around** except the timeline and the play buttons: time runs from left to right everywhere.
 - **Spoilers need a press.** Names of tropes sit one level down, how they are used one more.
 - **Words:** sentence case, short, the name people would say. "Sound", not "Audio tracks".
 
