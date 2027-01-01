@@ -27,7 +27,7 @@ try {
 'ok  release key saved as the secret JFP_UPDATE_KEY'
 
 # 2. main: pull request with green check, dependencies and windows; no force-push or deletion.
-$id = gh api "repos/$repo/rulesets" --jq '.[] | select(.name == \"Protect main\") | .id'
+$id = (gh api "repos/$repo/rulesets" | ConvertFrom-Json | Where-Object name -eq 'Protect main').id
 if ($id) { gh api -X PUT "repos/$repo/rulesets/$id" --input .github/rulesets/main.json | Out-Null }
 else { gh api -X POST "repos/$repo/rulesets" --input .github/rulesets/main.json | Out-Null }
 gh api -X PATCH "repos/$repo" -F delete_branch_on_merge=true | Out-Null
