@@ -2,6 +2,11 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+**Fixed**
+- Episodes named with season and episode as two words (`Show.S01.E02`, `Show S01 E02`) are recognised: they get their own subtitles, never a neighbour's, and the next episode follows the right season
+
 ## 0.2.0
 
 Feels like streaming, looks like JFP.

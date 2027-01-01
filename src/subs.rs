@@ -60,23 +60,34 @@ pub fn lang_name(code: &str) -> String {
 pub fn tokens(s: &str) -> Vec<String> {
     s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).map(String::from).collect()
 }
-/// Season and episode: S01E02, 1x02. Returns None when the name has neither.
+/// Season and episode: S01E02, 1x02, or S01 and E02 as two words ("Show.S01.E02"). None when the name has neither.
 pub fn episode(name: &str) -> Option<(u32, u32)> {
-    for t in tokens(name) {
-        let num = |s: &str| (!s.is_empty() && s.len() <= 4 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten();
-        if let Some((s, e)) = t.strip_prefix('s').and_then(|r| r.split_once('e')) {
+    episode_at(&tokens(name)).map(|(_, se)| se)
+}
+/// Where the episode tag starts in `t`, and what it says.
+fn episode_at(t: &[String]) -> Option<(usize, (u32, u32))> {
+    let num = |s: &str| (!s.is_empty() && s.len() <= 4 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten();
+    for (i, w) in t.iter().enumerate() {
+        if let Some((s, e)) = w.strip_prefix('s').and_then(|r| r.split_once('e')) {
             let e: String = e.chars().take_while(|c| c.is_ascii_digit()).collect();
             if let (Some(s), Some(e)) = (num(s), num(&e)) {
-                return Some((s, e));
+                return Some((i, (s, e)));
             }
         }
-        if let Some((s, e)) = t.split_once('x') {
+        if let Some((s, e)) = w.split_once('x') {
             // 1x02 but not 1920x1080.
             if s.len() <= 2 && (2..=3).contains(&e.len()) {
                 if let (Some(s), Some(e)) = (num(s), num(e)) {
-                    return Some((s, e));
+                    return Some((i, (s, e)));
                 }
             }
+        }
+        // "S01.E02", "S01 E02": the two halves as separate words.
+        let next = t.get(i + 1).and_then(|n| n.strip_prefix('e'));
+        if let (Some(s), Some(e)) =
+            (w.strip_prefix('s').filter(|s| s.len() <= 2).and_then(num), next.filter(|e| e.len() <= 3).and_then(num))
+        {
+            return Some((i, (s, e)));
         }
     }
     None
@@ -91,10 +102,11 @@ pub fn is_quality_tag(w: &str) -> bool {
 /// The words before the year, episode or quality tag: what makes two names the same film.
 pub fn title(name: &str) -> Vec<String> {
     let t = tokens(name);
-    let end = t.iter().enumerate().position(|(i, w)| {
+    let tag = t.iter().enumerate().position(|(i, w)| {
         let year = i > 0 && w.len() == 4 && matches!(w.parse::<u32>(), Ok(1900..=2100));
-        year || is_quality_tag(w) || episode(w).is_some()
+        year || is_quality_tag(w)
     });
+    let end = [tag, episode_at(&t).map(|(i, _)| i)].into_iter().flatten().min();
     t[..end.unwrap_or(t.len())].to_vec()
 }
 fn stem(p: &Path) -> String {
@@ -291,6 +303,27 @@ mod tests {
         assert_eq!(episode("show.s2e03e04"), Some((2, 3)));
         assert_eq!(episode("film.1920x1080"), None);
         assert_eq!(episode("Film.2019.x264"), None);
+        assert_eq!(episode("Show.S02.E05.1080p"), Some((2, 5)));
+        assert_eq!(episode("Show S01 E12"), Some((1, 12)));
+        assert_eq!(title("Show.S02.E05.1080p"), ["show"]);
+        assert_eq!(episode("Reports.S1.Expenses"), None, "a word after S1 is not an episode");
+    }
+    #[test]
+    fn season_and_episode_as_two_words() {
+        // The only video, with another episode's subtitles left beside it: not attached.
+        let d = Dir::new("split-one", &[("Show.S01.E02.mkv", b""), ("Show.S01.E01.srt", b"")]);
+        assert!(d.find("Show.S01.E02.mkv").is_empty());
+        // Same episode, named differently: found, and the neighbour's are not.
+        let d = Dir::new(
+            "split-two",
+            &[
+                ("Show S01 E02 1080p WEB.mkv", b""),
+                ("Show S01 E03 1080p WEB.mkv", b""),
+                ("Show.S01.E02.Hebrew.srt", b""),
+                ("Show.S01.E03.Hebrew.srt", b""),
+            ],
+        );
+        assert_eq!(d.find("Show S01 E02 1080p WEB.mkv"), [("Show.S01.E02.Hebrew.srt".into(), Some("he"))]);
     }
     #[test]
     fn same_name_with_language() {

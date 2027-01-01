@@ -190,6 +190,7 @@ mod tests {
     fn identifies() {
         let g = |p: &str| id(Path::new(p)).map(|i| (i.show.join(" "), i.season, i.episode));
         assert_eq!(g("/tv/Night.Shift.S02E05.Home.1080p.mkv"), Some(("night shift".into(), 2, 5)));
+        assert_eq!(g("/tv/Night.Shift.S02.E05.mkv"), Some(("night shift".into(), 2, 5)), "season and episode as two words");
         assert_eq!(g("/tv/Night Shift/Season 3/S03E01.mkv"), Some(("night shift".into(), 3, 1)));
         assert_eq!(g("/tv/Night Shift/Season 2/Episode 7.mkv"), Some(("night shift".into(), 2, 7)));
         assert_eq!(g("/tv/Night Shift/עונה 2/פרק 4.mkv"), Some(("night shift".into(), 2, 4)));
