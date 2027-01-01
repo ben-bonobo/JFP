@@ -34,23 +34,34 @@ fn main() {
     res.compile().expect("compile Windows resources");
 }
 
-/// The public release key, from `scripts/update-key.pub.pem` (the only place it is written down), as hex.
+/// The public release keys, from `scripts/update-key.pub.pem` (the only place they are written down).
+/// Usually one; two while the key is being replaced. Written to `OUT_DIR/update_keys.rs`.
 fn update_key() {
     println!("cargo:rerun-if-changed=scripts/update-key.pub.pem");
     let pem = fs::read_to_string("scripts/update-key.pub.pem").expect("scripts/update-key.pub.pem");
+    // An Ed25519 public key in DER: 12 bytes that say so, then the 32-byte key.
+    const ED25519: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+    let mut keys = Vec::new();
+    for block in pem.split("-----BEGIN PUBLIC KEY-----").skip(1) {
+        let body = block.split("-----END PUBLIC KEY-----").next().unwrap_or("");
+        let der = base64(body);
+        assert!(der.len() == 44 && der[..12] == ED25519, "scripts/update-key.pub.pem holds something that is not an Ed25519 public key");
+        keys.push(format!("{:?}", &der[12..]));
+    }
+    assert!(!keys.is_empty(), "scripts/update-key.pub.pem holds no key");
+    let out = Path::new(&env::var("OUT_DIR").unwrap()).join("update_keys.rs");
+    fs::write(out, format!("const SIGNING_KEYS: &[[u8; 32]] = &[{}];\n", keys.join(", "))).expect("write update_keys.rs");
+}
+fn base64(text: &str) -> Vec<u8> {
     let abc = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let (mut bits, mut acc, mut der) = (0, 0u32, Vec::new());
-    for c in pem.lines().filter(|l| !l.starts_with("-----")).flat_map(|l| l.trim().bytes()).filter(|c| *c != b'=') {
+    let (mut bits, mut acc, mut out) = (0, 0u32, Vec::new());
+    for c in text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
         acc = (acc << 6 | abc.iter().position(|a| *a == c).expect("base64") as u32) & 0xFFFF;
         bits += 6;
         if bits >= 8 {
             bits -= 8;
-            der.push((acc >> bits) as u8);
+            out.push((acc >> bits) as u8);
         }
     }
-    // An Ed25519 public key in DER: 12 bytes that say so, then the 32-byte key.
-    const ED25519: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
-    assert!(der.len() == 44 && der[..12] == ED25519, "scripts/update-key.pub.pem is not an Ed25519 public key");
-    let hex: String = der[12..].iter().map(|b| format!("{b:02x}")).collect();
-    println!("cargo:rustc-env=JFP_UPDATE_KEY={hex}");
+    out
 }

@@ -1,5 +1,6 @@
 # One-time setup for the repository owner, after the pull request that added it is merged:
-# a new release signing key, and the rest of main's protection.
+# a new release signing key, and the rest of main's protection. First setup only: it replaces every key in
+# scripts/update-key.pub.pem. To replace a key that releases were already signed with, follow SECURITY.md.
 #   cd C:\Projects\JFP; git pull; ./scripts/owner-setup.ps1
 # Needs Git for Windows (for openssl) and the GitHub CLI, signed in as the owner (gh auth login).
 $ErrorActionPreference = 'Stop'

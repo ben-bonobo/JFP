@@ -111,13 +111,14 @@ jobs:
           if [ -z "$KEY" ]; then echo "::error::The secret JFP_UPDATE_KEY is missing, so this release can't be signed. Run scripts/owner-setup.ps1."; exit 1; fi
           printf 'JFP.exe %s %s\n' "$VERSION" "$(sha256sum dist/JFP.exe | cut -d' ' -f1)" > signed.txt
           (umask 077; printf '%s\n' "$KEY" > key.pem)
-          if ! cmp -s <(openssl pkey -in key.pem -pubout) <(openssl pkey -pubin -in scripts/update-key.pub.pem); then
-            rm -f key.pem; echo "::error::JFP_UPDATE_KEY does not match scripts/update-key.pub.pem. Run scripts/owner-setup.ps1."; exit 1
+          openssl pkey -in key.pem -pubout > signer.pem
+          # The player trusts only the keys in scripts/update-key.pub.pem (two while the key is replaced).
+          if ! grep -qxF "$(grep -v -- ----- signer.pem)" scripts/update-key.pub.pem; then
+            rm -f key.pem; echo "::error::JFP_UPDATE_KEY is not one of the keys in scripts/update-key.pub.pem. Run scripts/owner-setup.ps1."; exit 1
           fi
           openssl pkeyutl -sign -inkey key.pem -rawin -in signed.txt -out sig.bin
           rm -f key.pem
-          # The same check the player makes, with the public key in the repository.
-          openssl pkeyutl -verify -pubin -inkey scripts/update-key.pub.pem -rawin -in signed.txt -sigfile sig.bin
+          openssl pkeyutl -verify -pubin -inkey signer.pem -rawin -in signed.txt -sigfile sig.bin
           od -An -tx1 -v sig.bin | tr -d ' \n' > dist/JFP.exe.sig
       - name: Publish
         if: steps.new.outputs.yes == 'true'

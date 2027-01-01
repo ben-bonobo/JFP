@@ -38,8 +38,8 @@ Only the latest release gets fixes. JFP updates itself.
 Every release carries `JFP.exe.sig`: an Ed25519 signature of the line `JFP.exe <version> <sha256>`. The player checks it with the public key built into it, the same one as [`scripts/update-key.pub.pem`](scripts/update-key.pub.pem), before it downloads anything. CI checks it too before publishing.
 
 - The private key is the Actions secret `JFP_UPDATE_KEY`, in PEM form. It never exists anywhere else: [`scripts/owner-setup.ps1`](scripts/owner-setup.ps1) makes it, saves it as the secret and deletes its own copy. Without it, or when it doesn't match the public key, a release fails at *Sign the update* and nothing is published.
-- The public key is built into the player from `scripts/update-key.pub.pem`; there is no second copy in the code.
-- To replace the key: publish one version that has the new public key, still signed with the old one, then change the secret.
+- The public key is built into the player from `scripts/update-key.pub.pem`; there is no second copy in the code. The player accepts a signature by any key in that file.
+- To replace the key: add the new public key to that file **below** the old one and release once, still signed with the old key. Every copy now trusts both. Then change the secret to the new key, and in the next release remove the old key from the file.
 
 Check a signature by hand:
 

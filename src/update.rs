@@ -12,25 +12,9 @@ const API: &str = "https://api.github.com/repos/ben-bonobo/JFP/releases/latest";
 const DOWNLOADS: &str = "https://github.com/ben-bonobo/JFP/releases/download/";
 const ASSET: &str = "JFP.exe";
 const SIG: &str = "JFP.exe.sig";
-/// The public half of the key that signs every release, taken from `scripts/update-key.pub.pem` at build time.
-/// The private half exists only as the repository's `JFP_UPDATE_KEY` Actions secret.
-const SIGNING_KEY: [u8; 32] = from_hex(env!("JFP_UPDATE_KEY"));
-const fn from_hex(s: &str) -> [u8; 32] {
-    const fn nibble(c: u8) -> u8 {
-        match c {
-            b'0'..=b'9' => c - b'0',
-            b'a'..=b'f' => c - b'a' + 10,
-            _ => panic!("not hex"),
-        }
-    }
-    let (b, mut out, mut i) = (s.as_bytes(), [0u8; 32], 0);
-    assert!(b.len() == 64);
-    while i < 32 {
-        out[i] = nibble(b[i * 2]) << 4 | nibble(b[i * 2 + 1]);
-        i += 1;
-    }
-    out
-}
+// The public halves of the keys that sign releases, taken from `scripts/update-key.pub.pem` at build time.
+// The private half exists only as the repository's `JFP_UPDATE_KEY` Actions secret.
+include!(concat!(env!("OUT_DIR"), "/update_keys.rs"));
 const MAX_SIZE: u64 = 400 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,14 +57,14 @@ fn parse(v: &Value) -> Option<Release> {
 fn signed_text(version: &str, sha256: &str) -> String {
     format!("{ASSET} {version} {sha256}\n")
 }
-/// True when `sig` (hex, as in `JFP.exe.sig`) is `key`'s signature of this version and checksum.
-fn verify(key: &[u8; 32], version: &str, sha256: &str, sig: &str) -> bool {
+/// True when `sig` (hex, as in `JFP.exe.sig`) is one of `keys`' signature of this version and checksum.
+fn verify(keys: &[[u8; 32]], version: &str, sha256: &str, sig: &str) -> bool {
     let sig = sig.trim();
     let bytes: Option<Vec<u8>> =
         (sig.len() == 128).then(|| (0..64).map(|i| u8::from_str_radix(sig.get(i * 2..i * 2 + 2)?, 16).ok()).collect()).flatten();
-    let (Some(bytes), Ok(key)) = (bytes, VerifyingKey::from_bytes(key)) else { return false };
-    let Ok(sig) = Signature::from_slice(&bytes) else { return false };
-    key.verify_strict(signed_text(version, sha256).as_bytes(), &sig).is_ok()
+    let Some(Ok(sig)) = bytes.map(|b| Signature::from_slice(&b)) else { return false };
+    let text = signed_text(version, sha256);
+    keys.iter().filter_map(|k| VerifyingKey::from_bytes(k).ok()).any(|k| k.verify_strict(text.as_bytes(), &sig).is_ok())
 }
 
 /// For a stream's own server, which may be plain http on the home network.
@@ -116,7 +100,7 @@ pub fn check() -> Result<Option<Release>, String> {
         .call()
         .and_then(|mut resp| resp.body_mut().with_config().limit(1024).read_to_string())
         .map_err(|e| e.to_string())?;
-    if !verify(&SIGNING_KEY, &r.version, &r.sha256, &sig) {
+    if !verify(SIGNING_KEYS, &r.version, &r.sha256, &sig) {
         return Err(format!("version {} is not signed by JFP's release key, so it was not installed", r.version));
     }
     Ok(Some(r))
@@ -212,7 +196,8 @@ mod tests {
     fn only_a_signature_by_our_key_for_this_version_and_file_passes() {
         use ed25519_dalek::{Signer, SigningKey};
         let key = SigningKey::from_bytes(&[7; 32]);
-        let public = key.verifying_key().to_bytes();
+        let public = [key.verifying_key().to_bytes()];
+        let during_a_change = [SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes(), public[0]];
         let sha = "ab".repeat(32);
         let sign = |text: &str| hex(&key.sign(text.as_bytes()).to_bytes());
         let good = sign(&signed_text("1.2.3", &sha));
@@ -220,14 +205,15 @@ mod tests {
         assert!(verify(&public, "1.2.3", &sha, &format!("{good}\n")), "a trailing newline is fine");
         assert!(!verify(&public, "9.9.9", &sha, &good), "an old signed file can't pass as a newer version");
         assert!(!verify(&public, "1.2.3", &"cd".repeat(32), &good), "another file");
-        assert!(!verify(&SIGNING_KEY, "1.2.3", &sha, &good), "another key");
+        assert!(!verify(SIGNING_KEYS, "1.2.3", &sha, &good), "another key");
+        assert!(verify(&during_a_change, "1.2.3", &sha, &good), "while the key is replaced, either one passes");
         assert!(!verify(&public, "1.2.3", &sha, "zz"));
         assert!(!verify(&public, "1.2.3", &sha, &"é".repeat(64)));
     }
     #[test]
-    fn the_built_in_key_is_a_real_key() {
-        assert!(VerifyingKey::from_bytes(&SIGNING_KEY).is_ok());
-        assert_eq!(hex(&SIGNING_KEY), env!("JFP_UPDATE_KEY"));
+    fn the_built_in_keys_are_real_keys() {
+        assert!(!SIGNING_KEYS.is_empty());
+        assert!(SIGNING_KEYS.iter().all(|k| VerifyingKey::from_bytes(k).is_ok()));
     }
     #[test]
     fn swap_keeps_a_way_back() {
