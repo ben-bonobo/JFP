@@ -183,6 +183,7 @@ pub enum Event {
         entry: i64,
         reason: i32,
     },
+    Seek,
     Restart,
     Message(Vec<String>),
     Prop(String, Value),
@@ -334,6 +335,7 @@ impl Mpv {
                     let m = &*(e.data as *const RawMessage);
                     Event::Message((0..m.num.max(0) as usize).map(|i| s(*m.args.add(i))).collect())
                 }
+                20 => Event::Seek,
                 21 => Event::Restart,
                 22 if !e.data.is_null() => {
                     let p = &*(e.data as *const RawProp);

@@ -2,7 +2,26 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## 0.3.1
+
+Menus that behave.
+
+**Menus and buttons**
+- Close, minimise and window buttons in the top right corner, and a Back arrow in every menu and over every film
+- A Stop button that closes the film and goes to the home screen
+- The wheel scrolls menus and no longer changes what is selected
+- *Read it all* opens the whole story in place, and scrolls
+- A shorter home screen: what you were watching, then Videos, Music, Pictures, Downloads and This PC. Settings moved to the corner
+
+**Playing**
+- Scrolling through a film adds up to one clean jump instead of a chain of small ones
+- **Damaged files play on.** An unfinished download has holes in it. JFP used to stand still at the first one; now it goes on with the next whole picture, says how much it skipped, and doesn't mark the film as watched
+- One broken spot no longer costs you the graphics card for the rest of the film
+- A film that stands still for any other reason is noticed: JFP nudges it, then tries without the graphics card, and writes what it saw to `JFP.log`
+
+**Also fixed**
+- Scrolling or double-clicking in a menu could move the film behind it, or skip to another one
+- Long stories made the player stutter
 
 **Trust**
 - Updates are signed with JFP's own key. The player refuses an update without a valid signature, and the signature names the version, so an old file can't come back as a new one
@@ -13,7 +32,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org).
 - Scoop: `scoop bucket add jfp https://github.com/ben-bonobo/JFP`, then `scoop install jfp/jfp`
 - winget manifests are ready in `packaging/winget`, to be submitted to Microsoft's catalogue
 
-**Fixed**
+**Subtitles**
 - Episodes named with season and episode as two words (`Show.S01.E02`, `Show S01 E02`) are recognised: they get their own subtitles, never a neighbour's, and the next episode follows the right season
 
 ## 0.3.0

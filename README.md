@@ -35,6 +35,7 @@ Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
 - **Gets right-to-left right.** Hebrew files in the old Windows encoding are recognised from their text, and punctuation lands on the correct side.
 - **Tells you what you're watching.** Press `I` for the story, the cast with their characters, what else you know them from, and the tropes. [More](#what-am-i-watching)
 - **Your subtitles, your way.** 11 built-in fonts plus all of yours, 10 styles from a thin outline to neon, 7 colours, top to bottom, left to right. You see each choice on the film while you choose.
+- **Plays what others give up on.** A file with holes, like an unfinished download, goes on behind the hole and tells you what it skipped.
 - **Remembers.** Where you stopped, which language you picked, how big you like the text. The home screen offers the next episode.
 - **Made for the TV.** Large type, one clear highlight, safe margins, works with arrows + OK + Back.
 - **One window.** Open another file while it runs and it plays there.
@@ -54,6 +55,7 @@ Everything works with **arrows, OK and Back**. The rest is for speed. **`F1` sho
 | Do this | Keyboard | Gamepad | Mouse |
 |---|---|---|---|
 | Play / pause | `Space` `Enter` `K` | A, Start | Click |
+| Stop, and go to the home screen | Media Stop key | | Stop button |
 | Back 10 s / forward 10 s (hold: faster) | `←` `→`, `J` `L` | D-pad, stick | Drag the timeline |
 | Back 5 s / forward 5 s | | | **Scroll on the film** |
 | Controls, then buttons | `↓` | D-pad down | Move |
@@ -63,7 +65,7 @@ Everything works with **arrows, OK and Back**. The rest is for speed. **`F1` sho
 | Previous / next file | `H` `N`, `PgUp` `PgDn` | LB RB | Forward button (next) |
 | Next subtitles / on-off | `S` `C` / `V` | X | Button |
 | Next sound track | `A` | | |
-| Options | `O` `Tab` | Y | Right-click |
+| Options | `O` `Tab` | Y | Button, right-click |
 | Volume, mute | `+` `-`, `M` | Triggers | **Click, drag or scroll the volume bar** |
 | Full screen | `F` `F11` | View | Double-click |
 | Start over | `0` | | |
@@ -72,7 +74,8 @@ Everything works with **arrows, OK and Back**. The rest is for speed. **`F1` sho
 | Frame by frame | `,` `.` | | |
 | Rotate | `R` | | |
 | Play a copied link or path | `Ctrl+V` | | Drop files |
-| Back / quit | `Esc` / `Q` | B | Back button |
+| Scroll a menu | `PgUp` `PgDn` | | Wheel. It never changes what is selected |
+| Back / quit | `Esc` / `Q` | B | Arrow, top left / `×`, top right |
 
 Drop a subtitle file on a playing film to use it.
 

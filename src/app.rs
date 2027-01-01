@@ -351,6 +351,7 @@ struct App {
     /// When the film last moved on, and what was tried since it froze.
     alive: Instant,
     frozen: u8,
+    hurt: Hurt,
     warned: (String, u32),
     offered: Option<Offer>,
     errors: u32,
@@ -558,6 +559,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
         menu_closed: t0.checked_sub(Duration::from_secs(5)).unwrap_or(t0),
         alive: t0,
         frozen: 0,
+        hurt: Hurt::default(),
         warned: (String::new(), 0),
         offered: None,
         errors: 0,
@@ -662,9 +664,10 @@ impl App {
                 self.peek = None;
                 self.goal = None;
                 self.alive = Instant::now();
-                if std::mem::take(&mut self.frozen) > 1 {
+                if std::mem::take(&mut self.frozen) > 1 || self.hurt.returns > 0 {
                     self.m.set("hwdec", HWDEC);
                 }
+                self.hurt = Hurt::default();
                 self.dirty = true;
             }
             Event::Hook(name, id) => {
@@ -676,12 +679,17 @@ impl App {
                 self.m.hook_done(id);
             }
             Event::Log(l) => {
+                if damaged(&l) {
+                    self.hurt.at = Some(Instant::now());
+                }
                 // Enough to explain a problem, not enough to fill a disk.
                 if l != self.warned.0 && self.warned.1 < 200 {
                     crate::log(&format!("engine: {l}"));
                     self.warned = (l, self.warned.1 + 1);
                 }
             }
+            Event::Seek => self.hurt.left = Some(Instant::now()),
+            Event::Restart => self.hurt.back = Some(Instant::now()),
             Event::FileLoaded => self.loaded(),
             Event::EndFile { entry, reason } => self.ended(entry, reason),
             Event::Prop(name, v) => self.prop(&name, v),
@@ -870,10 +878,14 @@ impl App {
     fn unfreeze(&mut self) {
         let n = &self.now;
         let runs = self.playing && n.kind == Some(Kind::Video) && !n.pause && !n.buffering && n.dur > 0.0 && n.time < n.dur - 3.0;
-        if !runs || self.goal.is_some() || self.frozen > 2 {
+        if !runs || self.goal.is_some() {
             return;
         }
-        if self.alive.elapsed() < Duration::from_secs(if self.frozen == 0 { 5 } else { 8 }) {
+        let still = self.alive.elapsed();
+        if self.skip_damage(still) {
+            return;
+        }
+        if self.frozen > 2 || still < Duration::from_secs(if self.frozen == 0 { 5 } else { 8 }) {
             return;
         }
         let facts =
@@ -893,6 +905,66 @@ impl App {
         }
         self.frozen += 1;
         self.alive = Instant::now();
+    }
+    /// The file has a hole, as unfinished downloads do. Left alone, the picture would stand still for as long as the hole lasts,
+    /// and go on smeared. So go to the next whole picture, until one comes without a complaint. True while looking.
+    fn skip_damage(&mut self, still: Duration) -> bool {
+        let h = &self.hurt;
+        let settled = h.back.is_some_and(|b| b.elapsed() > Duration::from_millis(150));
+        let hop = match (h.from, h.asked) {
+            // Looking: the last jump has landed. Was the data whole from there on?
+            (Some(_), Some(asked)) if h.back.is_some_and(|b| b > asked) => {
+                if !settled {
+                    return true;
+                }
+                h.at.is_some_and(|t| t > asked)
+            }
+            (Some(_), Some(asked)) => asked.elapsed() > Duration::from_secs(4),
+            // Standing still on broken data, or a jump of the viewer's own that landed in it.
+            _ => {
+                let at_landing = h.back.zip(h.at).is_some_and(|(b, t)| t < b + Duration::from_millis(300));
+                let landed_in_it = settled && at_landing && h.left.is_some() && h.at > h.left && h.back > h.left && h.back != h.judged;
+                landed_in_it || still > Duration::from_millis(1200) && h.lately(still + Duration::from_secs(4))
+            }
+        };
+        if hop && h.hops < 12 {
+            let from = *self.hurt.from.get_or_insert(self.now.time);
+            crate::log(&format!("damaged at {from:.1} s, looking on from {:.1} s", self.now.time));
+            self.hurt.hops += 1;
+            self.hurt.asked = Some(Instant::now());
+            // Forward and by key frames: the next whole picture, never one before the hole.
+            self.m.cmd(&["seek", "0.5", "relative+keyframes"]).ok();
+            self.alive = Instant::now();
+            return true;
+        }
+        if let (Some(from), false) = (self.hurt.from, hop) {
+            if self.hurt.back <= self.hurt.asked {
+                return true;
+            }
+            let gap = (self.now.time - from).max(0.0);
+            (self.hurt.from, self.hurt.asked, self.hurt.hops, self.hurt.judged) = (None, None, 0, self.hurt.back);
+            self.hurt.lost += gap;
+            self.say(format!("This file is damaged here. Skipped {}", clock(gap.max(1.0))));
+        }
+        self.card_back();
+        false
+    }
+    /// Take the graphics card back if the engine gave up on it over broken data.
+    fn card_back(&mut self) {
+        if self.hurt.checked.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+            return;
+        }
+        self.hurt.checked = Some(Instant::now());
+        let using = self.m.get("hwdec-current").as_str().unwrap_or("no").to_string();
+        if using != "no" && !using.is_empty() {
+            self.hurt.card = using;
+        } else if !self.hurt.card.is_empty() && self.frozen < 2 && self.hurt.returns < 40 && !self.hurt.lately(Duration::from_secs(2)) {
+            self.hurt.returns += 1;
+            // A different wording each time, or the engine sees no change.
+            let first = if self.hurt.returns % 2 == 1 { format!("{},{HWDEC}", self.hurt.card) } else { HWDEC.into() };
+            crate::log(&format!("back to the graphics card: {first}"));
+            self.m.set("hwdec", &first);
+        }
     }
     fn say(&mut self, s: impl Into<String>) {
         self.toast = Some((s.into(), Instant::now()));
@@ -1148,7 +1220,11 @@ impl App {
         match (reason, src) {
             (0, Some(s)) if self.now.kind != Some(Kind::Image) && self.now.dur > 0.0 => {
                 let p = s.key();
-                if self.worth_remembering(&p) {
+                let cut_short = self.hurt.lately(Duration::from_secs(15)) && self.now.time < self.now.dur * 0.9;
+                if cut_short || self.hurt.from.is_some() || self.hurt.lost > self.now.dur * 0.1 {
+                    // The rest of it is missing: that is not the same as watched.
+                    self.say("Much of that file is damaged");
+                } else if self.worth_remembering(&p) {
                     self.store.mark(&p, self.now.dur, self.now.dur, unix());
                 }
             }
@@ -1197,7 +1273,9 @@ impl App {
             return;
         }
         if let Some(p) = self.q.now().map(Source::key).filter(|p| self.worth_remembering(p)) {
-            self.store.mark(&p, self.now.time, self.now.dur, unix());
+            // Jumping over broken parts is not the same as having seen them.
+            let seen = if self.hurt.lost > self.now.dur * 0.1 { self.now.time.min(self.now.dur * 0.9) } else { self.now.time };
+            self.store.mark(&p, self.hurt.from.unwrap_or(seen), self.now.dur, unix());
         }
     }
     fn stop(&mut self) {
@@ -1417,8 +1495,9 @@ impl App {
 }
 
 /// The help screen: what, and the keys or moves that do it.
-const HELP: [(&str, &str); 25] = [
+const HELP: [(&str, &str); 26] = [
     ("Play or pause", "Space, click"),
+    ("Stop", "Its button, media Stop key"),
     ("Back or forward 10 s", "Left Right, J L"),
     ("Back or forward 5 s", "Scroll on the film"),
     ("Volume", "+ −, scroll on its bar"),
@@ -1444,6 +1523,46 @@ const HELP: [(&str, &str); 25] = [
     ("Gamepad: play, back, subtitles, options", "A B X Y"),
     ("This list", "F1"),
 ];
+
+/// Broken places in the film that plays.
+#[derive(Default)]
+struct Hurt {
+    /// When the engine last met broken data.
+    at: Option<Instant>,
+    /// When the last jump began, when the picture started again after it, and the last such landing found good.
+    left: Option<Instant>,
+    back: Option<Instant>,
+    judged: Option<Instant>,
+    /// Where the film stopped, while looking for the next whole picture; when that was last tried, and how often.
+    from: Option<f64>,
+    asked: Option<Instant>,
+    hops: u32,
+    /// Seconds skipped so far.
+    lost: f64,
+    /// How the graphics card decoded this film, and how often it was asked back.
+    card: String,
+    returns: u32,
+    checked: Option<Instant>,
+}
+impl Hurt {
+    fn lately(&self, d: Duration) -> bool {
+        self.at.is_some_and(|t| t.elapsed() < d)
+    }
+}
+/// Warnings that mean the data itself is broken, not that this computer can't decode it.
+fn damaged(warning: &str) -> bool {
+    [
+        "Invalid NAL unit size",
+        "splitting the input into NAL units",
+        "error while decoding MB",
+        "Corrupt file detected",
+        "Packet corrupt",
+        "invalid as first byte of an EBML number",
+        "Invalid data found",
+    ]
+    .iter()
+    .any(|w| warning.contains(w))
+}
 
 /// What the subtitle menu offers.
 mod style {
@@ -3536,5 +3655,16 @@ impl Script {
         self.steps.pop_front();
         self.since = Instant::now();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tells_broken_data_from_a_weak_decoder() {
+        assert!(super::damaged("ffmpeg/video: hevc: Invalid NAL unit size (0 > 4500)."));
+        assert!(super::damaged("mkv: Corrupt file detected. Trying to resync starting from position 1..."));
+        assert!(!super::damaged("vd: Error while decoding frame (hardware decoding)!"));
+        assert!(!super::damaged("ffmpeg/video: hevc: Multiple Dolby Vision RPUs found in one AU. Skipping previous."));
     }
 }

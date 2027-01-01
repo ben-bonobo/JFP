@@ -1,10 +1,10 @@
 # State
 
-**Version:** 0.3.0. **Engine:** mpv 0.42.0. **Platform:** Windows 10 (1809) and 11, x64.
+**Version:** 0.3.1. **Engine:** mpv 0.42.0. **Platform:** Windows 10 (1809) and 11, x64.
 
 **Works:** see [CHANGELOG.md](CHANGELOG.md). **Tested:** see [docs/TESTING.md](docs/TESTING.md).
 
-**Updates:** signed with Ed25519 from the next release on. The key is the secret `JFP_UPDATE_KEY`; its public half is `scripts/update-key.pub.pem`, and CI's *signing-key* job on `main` proves the two match. `scripts/owner-setup.ps1` stops at the first failed step. Installs: installer, portable, Scoop (this repository is the bucket); winget manifests in `packaging/winget` wait for their first submission.
+**Updates:** signed with Ed25519 from 0.3.1 on. The key is the secret `JFP_UPDATE_KEY`; its public half is `scripts/update-key.pub.pem`, and CI's *signing-key* job on `main` proves the two match. `scripts/owner-setup.ps1` stops at the first failed step. Installs: installer, portable, Scoop (this repository is the bucket); winget manifests in `packaging/winget` wait for their first submission.
 
 **Known gaps**
 - Not code-signed: SmartScreen warns on first start
