@@ -1,6 +1,9 @@
 //! Drawing on mpv's overlay with ASS: shapes, text with real font metrics, icons, and the palette.
+use skrifa::{
+    instance::{LocationRef, Size},
+    FontRef, MetadataProvider,
+};
 use std::fmt::Write;
-use ttf_parser::Face;
 
 pub const BG: u32 = 0x0A0A0B;
 pub const SURFACE: u32 = 0x161619;
@@ -53,16 +56,17 @@ pub enum W {
 }
 
 pub struct Fonts {
-    reg: Face<'static>,
-    semi: Face<'static>,
+    reg: FontRef<'static>,
+    semi: FontRef<'static>,
 }
 impl Fonts {
     pub fn new() -> Fonts {
-        Fonts { reg: Face::parse(REGULAR, 0).expect("bundled font"), semi: Face::parse(SEMIBOLD, 0).expect("bundled font") }
+        Fonts { reg: FontRef::new(REGULAR).expect("bundled font"), semi: FontRef::new(SEMIBOLD).expect("bundled font") }
     }
     pub fn width(&self, s: &str, size: f32, w: W) -> f32 {
         let f = if w == W::Reg { &self.reg } else { &self.semi };
-        let adv = |c| f.glyph_index(c).and_then(|g| f.glyph_hor_advance(g)).map_or(0.62, |a| a as f32 / 1000.0);
+        let (map, metrics) = (f.charmap(), f.glyph_metrics(Size::unscaled(), LocationRef::default()));
+        let adv = |c: char| map.map(c).and_then(|g| metrics.advance_width(g)).map_or(0.62, |a| a / 1000.0);
         s.chars().map(adv).sum::<f32>() * size
     }
     /// Cut to `max` with an ellipsis.

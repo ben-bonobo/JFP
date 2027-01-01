@@ -1,0 +1,119 @@
+<p align="center"><img src="docs/img/banner.png" alt="JFP: Just F* Play. Open it, it plays, full screen, with the right subtitles."></p>
+
+<p align="center">
+  <a href="https://github.com/ben-bonobo/JFP/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ben-bonobo/JFP?color=FFD83D&label=download"></a>
+  <a href="https://github.com/ben-bonobo/JFP/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ben-bonobo/JFP/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/ben-bonobo/JFP/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/ben-bonobo/JFP/actions/workflows/codeql.yml/badge.svg?branch=main"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/ben-bonobo/JFP"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/ben-bonobo/JFP/badge"></a>
+  <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
+</p>
+
+**JFP is a media player for Windows that does one thing: play.** Open a file and it fills the screen. Its subtitles are already on. When it ends, the next one starts. It works from the sofa with a remote, a gamepad or four arrow keys.
+
+No ads, no account, no telemetry, no codec packs, no settings maze.
+
+## Get it
+
+| | File | For |
+|---|---|---|
+| **Install** | [**JFP-Setup.exe**](https://github.com/ben-bonobo/JFP/releases/latest/download/JFP-Setup.exe) | Start menu, "Open with", folder right-click, uninstaller. No admin rights |
+| **Portable** | [JFP.exe](https://github.com/ben-bonobo/JFP/releases/latest/download/JFP.exe) | The whole player in one file. USB stick, TV PC, a friend's laptop |
+
+Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
+
+> **"Windows protected your PC"?** The files are not signed with a paid certificate yet, so SmartScreen warns about them. You can [check that a download really came from this source code](#trust-and-security), then choose *More info → Run anyway*.
+
+<p align="center"><img src="docs/img/play.jpg" width="100%" alt="A film playing full screen with a timeline, a preview picture above it, and a row of simple controls"></p>
+
+## What it does
+
+- **Plays everything.** MKV, MP4, HEVC, AV1, VP9, DTS, TrueHD, FLAC, ISO, HEIC, AVIF: 80 file types, with graphics-card decoding. The engine is [mpv](https://mpv.io).
+- **Opens full screen and keeps going.** One episode leads to the next, a folder of photos becomes a slideshow, an album plays without gaps.
+- **Finds the subtitles.** Same name, same episode (`S01E02` or `1x02`), a `Subs` folder, or the only subtitle next to the only film. It never puts episode 3's subtitles on episode 2.
+- **Gets right-to-left right.** Hebrew files in the old Windows encoding are recognised from their text, and punctuation lands on the correct side.
+- **Remembers.** Where you stopped, which language you picked, how big you like the text. The home screen offers the next episode.
+- **Made for the TV.** Large type, one clear highlight, safe margins, works with arrows + OK + Back. Seek previews for the mouse.
+- **One window.** Open another file while it runs and it plays there.
+- **Updates itself.** One click, checked against its checksum before anything is replaced.
+
+<table>
+<tr><td><img src="docs/img/home.jpg" alt="Home screen: continue watching, media folders, settings"></td><td><img src="docs/img/browse.jpg" alt="Folder view with picture thumbnails and progress bars"></td></tr>
+<tr><td><img src="docs/img/subs.jpg" alt="Subtitle menu with languages, size and timing"></td><td><img src="docs/img/music.jpg" alt="Music view with cover, title and artist"></td></tr>
+</table>
+
+<sub>The films, songs and photos in these pictures are made up and were drawn for this page.</sub>
+
+## Controls
+
+Everything works with **arrows, OK and Back**. The rest is for speed.
+
+| Do this | Keyboard | Gamepad | Mouse |
+|---|---|---|---|
+| Play / pause | `Space` `Enter` | A, Start | Click |
+| Back 10 s / forward 10 s (hold: faster) | `←` `→` | D-pad, stick | Drag the timeline |
+| Controls, then buttons | `↓` | D-pad down | Move |
+| Previous / next file | `H` `N`, `PgUp` `PgDn` | LB RB | Forward button (next) |
+| Next subtitles / on-off | `S` / `V` | X | |
+| Next sound track | `A` | | |
+| Options | `O` `Tab` | Y | Right-click |
+| Volume, mute | `+` `-`, `M` | Triggers | Wheel |
+| Full screen | `F` `F11` | View | Double-click |
+| Start over | `0` | | |
+| Subtitle timing | `Z` `X` | | |
+| Speed | `[` `]` | | |
+| Frame by frame | `,` `.` | | |
+| Rotate | `R` | | |
+| Play a copied link or path | `Ctrl+V` | | Drop files |
+| Back / quit | `Esc` / `Q` | B | Back button |
+
+Drop a subtitle file on a playing film to use it.
+
+## Portable, and your own settings
+
+- JFP keeps its settings in `%LOCALAPPDATA%\JFP`. Make a folder called **`JFP-data`** next to `JFP.exe` and everything stays there instead. That folder and the exe are the whole installation.
+- Experts can add `mpv.conf` to that folder; every [mpv option](https://mpv.io/manual/stable/#options) works.
+- Share it: *Share JFP* on the home screen shows a code to scan.
+
+## Trust and security
+
+A media player opens files from everywhere, so this is taken seriously. [SECURITY.md](SECURITY.md) has the threat model.
+
+- **Check a download.** Every release is built in public by GitHub Actions and carries a signed build record:
+  ```
+  gh attestation verify JFP-Setup.exe --repo ben-bonobo/JFP
+  ```
+  `SHA256SUMS.txt` is attached to each release too.
+- **Nothing phones home.** One request a day to GitHub to look for a new version, and you can turn it off. [PRIVACY.md](PRIVACY.md) lists every connection.
+- **Files can't pull strings.** No scripts, no helper programs, no links from one file to another. File names can't style or break the interface.
+- **The engine is pinned.** The official mpv build, fixed by SHA-256, unpacked and checked before use.
+- **Checked on every change.** Real files in a real window on Windows, install and uninstall, dependency audit, CodeQL.
+
+## When another player is the better choice
+
+- **VLC**: convert files, stream to the network, record, plugins, macOS and phones.
+- **mpv**: you want to script everything yourself.
+- **Plex, Jellyfin**: a library with posters that several devices share.
+
+JFP does none of that on purpose.
+
+## Build it
+
+```powershell
+git clone https://github.com/ben-bonobo/JFP; cd JFP
+./scripts/fetch-engine.ps1          # the pinned mpv build
+cargo build --release               # needs Rust and the Visual Studio C++ build tools
+```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the house rules, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the code in two minutes, and the [ROADMAP](ROADMAP.md) shows what comes next. Linux builds and runs too (with the system's libmpv), but is not released yet.
+
+## Questions
+
+<details><summary><b>Why is the file over 50 MB?</b></summary>Every codec is inside it. That is why there is nothing else to install.</details>
+<details><summary><b>Does it do HDR?</b></summary>The engine passes HDR to the display when Windows HDR is on and converts it otherwise. This comes from mpv and has not been measured on a range of TVs yet; reports are welcome.</details>
+<details><summary><b>Does it download subtitles?</b></summary>Not yet. It is on the roadmap, off by default because it means talking to another company's server.</details>
+<details><summary><b>How do I make it the default player?</b></summary>Settings → Make JFP the default player. Windows only lets you choose that on its own page, so JFP opens it for you.</details>
+<details><summary><b>How do I remove it?</b></summary>Windows Settings → Apps → JFP → Uninstall. For the portable version, delete the file and <code>%LOCALAPPDATA%\JFP</code>.</details>
+
+## Licence
+
+[GPL-3.0-or-later](LICENSE). JFP stands on [mpv](https://mpv.io), [FFmpeg](https://ffmpeg.org) and others, listed in [THIRD_PARTY.md](THIRD_PARTY.md). JFP is not affiliated with them or with VideoLAN.

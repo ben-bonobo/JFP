@@ -13,8 +13,13 @@ function Play([string]$name, [string]$steps, [string]$target) {
   $a = @('--script', "`"$steps`"")
   if ($target) { $a += "`"$work\media\$target`"" }
   $p = Start-Process $app -ArgumentList $a -PassThru
-  if (-not $p.WaitForExit(120000)) { $p.Kill(); Get-Content "$work\JFP-data\JFP.log"; throw "$name timed out" }
-  if ($p.ExitCode) { Get-Content "$work\JFP-data\JFP.log"; throw "$name failed with $($p.ExitCode)" }
+  $null = $p.Handle   # keeps the exit code readable
+  $done = $p.WaitForExit(120000)
+  if (-not $done) { $p.Kill() }
+  if (-not $done -or $p.ExitCode) {
+    if (Test-Path "$work\JFP-data\JFP.log") { Get-Content "$work\JFP-data\JFP.log" } else { 'no log' }
+    throw $(if ($done) { '{0} failed with 0x{1:X8}' -f $name, $p.ExitCode } else { "$name timed out" })
+  }
   "ok  $name"
 }
 

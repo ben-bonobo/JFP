@@ -161,6 +161,12 @@ enum Focus {
     Bar,
     Btn(usize),
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Subs {
+    Down,
+    Up,
+    Hidden,
+}
 /// A bitmap placed over the picture; compared with the previous frame so only changes are sent.
 #[derive(Clone, PartialEq)]
 struct Slot {
@@ -212,7 +218,7 @@ struct App {
     scrub: bool,
     hits: Vec<(Rect, Hit)>,
     osc: bool,
-    lifted: bool,
+    subs: Subs,
     osc_at: Instant,
     osc_until: Instant,
     focus: Focus,
@@ -245,7 +251,7 @@ pub fn clock(s: f64) -> String {
     }
 }
 fn unix() -> i64 {
-    chrono::Utc::now().timestamp()
+    jiff::Timestamp::now().as_second()
 }
 fn on_off(b: bool) -> String {
     if b { "On" } else { "Off" }.into()
@@ -395,7 +401,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
         scrub: false,
         hits: vec![],
         osc: false,
-        lifted: false,
+        subs: Subs::Down,
         osc_at: t0.checked_sub(Duration::from_secs(1)).unwrap_or(t0),
         osc_until: t0,
         focus: Focus::Bar,
@@ -648,12 +654,18 @@ impl App {
         self.lift_subs();
         self.dirty = true;
     }
-    /// Subtitles move above the controls while those are on screen.
+    /// Subtitles move above the controls while those are on screen, and make room for the seek preview.
     fn lift_subs(&mut self) {
-        let up = self.osc && self.panel.is_none() && self.now.kind == Some(Kind::Video);
-        if up != self.lifted {
-            self.lifted = up;
-            self.m.set("sub-pos", if up { "79" } else { "100" });
+        let video = self.osc && self.panel.is_none() && self.now.kind == Some(Kind::Video);
+        let to = match (video, self.mouse_in && self.hit() == Some(Hit::Bar)) {
+            (false, _) => Subs::Down,
+            (true, false) => Subs::Up,
+            (true, true) => Subs::Hidden,
+        };
+        if to != self.subs {
+            self.subs = to;
+            self.m.set("sub-pos", if to == Subs::Down { "100" } else { "79" });
+            self.m.set("sub-visibility", if to == Subs::Hidden { "no" } else { "yes" });
         }
     }
 }
@@ -1649,7 +1661,7 @@ impl App {
                 String::new()
             }
             RowId::Shuffle => {
-                self.q.shuffle(chrono::Utc::now().timestamp_micros() as u64);
+                self.q.shuffle(jiff::Timestamp::now().as_microsecond() as u64);
                 self.line_up();
                 String::new()
             }
@@ -1777,7 +1789,7 @@ impl App {
         page.follow(&l, ch);
         let depth = self.pages.len();
 
-        let time = chrono::Local::now().format("%H:%M").to_string();
+        let time = jiff::Zoned::now().strftime("%H:%M").to_string();
         d.text(w - m, 72.0, 28.0, W::Reg, draw::MID, Al::Right, &time);
         let title = d.fonts.cut(&page.title, 44.0, W::Semi, cw - 160.0);
         d.text(m, 72.0, 44.0, W::Semi, draw::HI, Al::Left, &title);
@@ -2059,9 +2071,9 @@ impl App {
         let right = w - m - 84.0 * (btns.len() - left) as f32;
         d.text(tx, by, 26.0, W::Reg, draw::HI, Al::Left, &d.fonts.cut(&line, 26.0, W::Reg, right - tx - 30.0));
         if !image && self.now.dur > 600.0 && right - tx > 720.0 {
-            let end = chrono::Local::now()
-                + chrono::Duration::seconds(((self.now.dur - self.now.time).max(0.0) / self.now.speed.max(0.1)) as i64);
-            d.text(right - 20.0, by, 26.0, W::Reg, draw::MID, Al::Right, &format!("Ends {}", end.format("%H:%M")));
+            let left = ((self.now.dur - self.now.time).max(0.0) / self.now.speed.max(0.1)) as i64;
+            let end = jiff::Zoned::now().saturating_add(jiff::SignedDuration::from_secs(left));
+            d.text(right - 20.0, by, 26.0, W::Reg, draw::MID, Al::Right, &format!("Ends {}", end.strftime("%H:%M")));
         }
     }
     fn hits_bar(&self, w: f32, ty: f32, m: f32) -> Rect {
