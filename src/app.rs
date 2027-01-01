@@ -2261,9 +2261,9 @@ impl Script {
                 m.cmd(&["mouse", &at(x, "w"), &at(y, "h")]).ok();
             }
             "shot" => {
+                // mpv can't picture the window while nothing plays; that says nothing about JFP.
                 if let Err(e) = m.cmd(&["screenshot-to-file", arg, "window"]) {
-                    eprintln!("shot {arg}: {e}");
-                    return Step::Exit(1);
+                    crate::log(&format!("script: no picture of {arg}: {e}"));
                 }
             }
             "open" => out = Step::Open(arg.into()),
