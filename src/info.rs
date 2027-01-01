@@ -32,6 +32,9 @@ pub struct Info {
     pub imdb: Option<String>,
     /// Where the text comes from.
     pub page: String,
+    /// What it is about, and where it happens.
+    pub themes: Vec<String>,
+    pub places: Vec<String>,
     /// The work's page on TV Tropes, when Wikidata knows it.
     pub tvtropes: Option<String>,
 }
@@ -206,13 +209,25 @@ fn base(s: Site) -> String {
     }
     .into()
 }
+/// The trope wiki shows some networks a "prove you are human" page. That is its choice: JFP stops asking until it starts again.
+static TROPES_SHUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub const SHUT: &str = "All The Tropes doesn't let apps in from this network";
+
 /// Ok(None): the site answered that it has no such thing.
 fn get(site: Site, rest: &str) -> Result<Option<Value>, String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if matches!(site, Site::Tropes) && TROPES_SHUT.load(Relaxed) {
+        return Err(SHUT.into());
+    }
     let url = format!("{}{rest}", base(site));
     let host = url.split('/').nth(2).unwrap_or("").to_string();
     match update::agent().get(&url).header("Accept", "application/json").call().and_then(|mut r| r.body_mut().read_json()) {
         Ok(v) => Ok(Some(v)),
         Err(ureq::Error::StatusCode(404)) => Ok(None),
+        Err(ureq::Error::StatusCode(403)) if matches!(site, Site::Tropes) => {
+            TROPES_SHUT.store(true, Relaxed);
+            Err(SHUT.into())
+        }
         Err(ureq::Error::StatusCode(429)) => Err(format!("{host} is busy, try again in a minute")),
         Err(e) => Err(format!("{host} can't be reached ({e})")),
     }
@@ -314,12 +329,15 @@ fn show_info(s: &Value) -> Info {
         episode: None,
         imdb: s["externals"]["imdb"].as_str().map(String::from),
         page: text(&s["url"]),
-        tvtropes: None,
+        ..Info::default()
     }
 }
 fn fetch_show(id: &str, episode: Option<(u32, u32)>) -> Result<Option<Info>, String> {
     let Some(s) = get(Site::Tvmaze, &format!("/shows/{id}?embed[]=cast&embed[]=crew"))? else { return Ok(None) };
     let mut i = show_info(&s);
+    if let Some(x) = i.imdb.as_deref().and_then(extras) {
+        (i.themes, i.places, i.tvtropes) = (x.themes, x.places, x.tvtropes);
+    }
     if let Some((season, number)) = episode {
         let mut ep = Episode { season, number, ..Episode::default() };
         if let Some(e) = get(Site::Tvmaze, &format!("/shows/{id}/episodebynumber?season={season}&number={number}"))? {
@@ -399,9 +417,45 @@ fn film_match(e: &Value) -> Match {
     let sub = if desc.contains(&year) && !desc.is_empty() { desc } else { [year, desc].join(" ").trim().to_string() };
     Match { id: format!("wikidata:{}", text(&e["id"])), title: label(e), sub }
 }
+/// The names behind a property's items.
+fn named(e: &Value, p: &str, max: usize, names: &BTreeMap<String, String>) -> Vec<String> {
+    let name = |c: &Value| names.get(value(c)["id"].as_str().unwrap_or("")).cloned().unwrap_or_default();
+    claims(e, p).map(name).filter(|s| !s.is_empty()).take(max).collect()
+}
+/// Main subject and narrative motif.
+fn themes(e: &Value, names: &BTreeMap<String, String>) -> Vec<String> {
+    let mut v = named(e, "P921", 6, names);
+    v.extend(named(e, "P6962", 6, names));
+    v.dedup();
+    v
+}
+/// The names of every item these properties point to, and of the roles people play.
+fn names_of(e: &Value, props: &[&str]) -> Result<BTreeMap<String, String>, String> {
+    let mut ids: Vec<String> = Vec::new();
+    for p in props {
+        for c in claims(e, p).take(14) {
+            let roles = c["qualifiers"]["P453"].as_array().into_iter().flatten().map(|s| &s["datavalue"]["value"]["id"]);
+            ids.extend(std::iter::once(&value(c)["id"]).chain(roles).filter_map(|v| v.as_str()).map(String::from));
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    Ok(entities(&ids, "labels")?.iter().map(|e| (text(&e["id"]), label(e))).collect())
+}
+/// What Wikidata adds to a show. Nice to have, so a failure only leaves it out.
+fn extras(imdb: &str) -> Option<Info> {
+    let f = file(&format!("extras|{imdb}")).with_extension("json");
+    read(&f, FRESH).or_else(|| {
+        let q = search(Site::Wikidata, &format!("haswbstatement:P345={imdb}"), 1).ok()?;
+        let e = entities(&q, "claims").ok()?.pop().unwrap_or_default();
+        let n = names_of(&e, &["P921", "P6962", "P840"]).ok()?;
+        let i = Info { themes: themes(&e, &n), places: named(&e, "P840", 4, &n), tvtropes: tvtropes(&e), ..Info::default() };
+        write(&f, &i);
+        Some(i)
+    })
+}
 fn film_info(e: &Value, names: &BTreeMap<String, String>) -> Info {
     let name = |v: &Value| names.get(v["id"].as_str().unwrap_or("")).cloned().unwrap_or_default();
-    let list = |p: &str, n: usize| claims(e, p).map(|c| name(value(c))).filter(|s| !s.is_empty()).take(n).collect::<Vec<_>>();
     let cast = claims(e, "P161").map(|c| {
         let q = &c["qualifiers"];
         let played = q["P453"].as_array().into_iter().flatten().map(|s| name(&s["datavalue"]["value"]));
@@ -421,15 +475,17 @@ fn film_info(e: &Value, names: &BTreeMap<String, String>) -> Info {
         id: format!("wikidata:{}", text(&e["id"])),
         title: label(e),
         year: film_year(e),
-        genres: list("P136", 3).into_iter().map(genre).collect(),
+        genres: named(e, "P136", 3, names).into_iter().map(genre).collect(),
         rating: None,
         minutes: film_minutes(e).map(|m| m as u32),
         story: String::new(),
-        by: list("P57", 3),
+        by: named(e, "P57", 3, names),
         cast: cast.filter(|p| !p.name.is_empty()).take(14).collect(),
         episode: None,
         imdb: claims(e, "P345").find_map(|c| value(c).as_str()).map(String::from),
         page: format!("https://www.wikidata.org/wiki/{}", text(&e["id"])),
+        themes: themes(e, names),
+        places: named(e, "P840", 4, names),
         tvtropes: tvtropes(e),
     }
 }
@@ -440,16 +496,7 @@ fn tvtropes(e: &Value) -> Option<String> {
 }
 fn fetch_film(id: &str) -> Result<Option<Info>, String> {
     let Some(e) = entities(&[id.to_string()], "labels|claims|sitelinks")?.pop() else { return Ok(None) };
-    let mut ids: Vec<String> = Vec::new();
-    for p in ["P57", "P136", "P161"] {
-        for c in claims(&e, p).take(14) {
-            let roles = c["qualifiers"]["P453"].as_array().into_iter().flatten().map(|s| &s["datavalue"]["value"]["id"]);
-            ids.extend(std::iter::once(&value(c)["id"]).chain(roles).filter_map(|v| v.as_str()).map(String::from));
-        }
-    }
-    ids.sort();
-    ids.dedup();
-    let names = entities(&ids, "labels")?.iter().map(|e| (text(&e["id"]), label(e))).collect();
+    let names = names_of(&e, &["P57", "P136", "P161", "P921", "P6962", "P840"])?;
     let mut i = film_info(&e, &names);
     if let Some(t) = e["sitelinks"]["enwiki"]["title"].as_str() {
         let rest = format!("action=query&prop=extracts&exintro=1&explaintext=1&redirects=1&titles={}", online::encode(t));
@@ -772,8 +819,7 @@ pub enum Found {
     Info(PathBuf, Result<Box<Info>, Why>),
     Matches(PathBuf, Result<Vec<Match>, String>),
     Person(String, Result<Vec<Match>, String>),
-    /// For which work, the list, and the work's TV Tropes page.
-    Tropes(String, Result<Tropes, String>, Option<String>),
+    Tropes(String, Result<Tropes, String>),
     Meaning(String, String),
     Photo(String, Option<RgbImage>),
 }
@@ -849,12 +895,7 @@ fn work(j: Job) -> Found {
                 Some(t) => Ok(t),
                 None => tropes(&i).inspect(|t| write(&f, t)),
             };
-            // TVmaze doesn't know the TV Tropes page; Wikidata may.
-            let link = i.tvtropes.clone().or_else(|| {
-                let q = search(Site::Wikidata, &format!("haswbstatement:P345={}", i.imdb.as_ref()?), 1).ok()?;
-                tvtropes(entities(&q, "claims").ok()?.first()?)
-            });
-            Found::Tropes(i.id, r, link)
+            Found::Tropes(i.id, r)
         }
         Job::Meaning(p) => {
             let f = file(&format!("trope|{p}")).with_extension("json");
@@ -995,19 +1036,18 @@ mod tests {
         let known = credits(&show.cast[0].id).unwrap().len();
         println!("credits: tv {known}, film {}", credits(&film.cast[0].id).unwrap().len());
         assert!(known > 1);
-        // What does the trope wiki say when it refuses?
-        let r = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .user_agent(concat!("JFP/", env!("CARGO_PKG_VERSION"), " (https://github.com/ben-bonobo/JFP)"))
-            .build();
-        let mut r = ureq::Agent::from(r).get("https://allthetropes.org/w/api.php?format=json&action=query&meta=siteinfo").call().unwrap();
-        println!("wiki: {} {:?}", r.status(), r.headers());
-        println!("{}", r.body_mut().read_to_string().unwrap_or_default().chars().take(1500).collect::<String>());
+        println!("themes: {:?} in {:?} / {:?} in {:?}, {:?}", film.themes, film.places, show.themes, show.places, show.tvtropes);
+        assert!(!film.themes.is_empty() && film.tvtropes.is_some() && show.tvtropes.is_some());
         for i in [&film, &show] {
-            let t = tropes(i).unwrap();
-            println!("tropes: {} {} e.g. {:?}", t.page, t.items.len(), t.items.first().map(|t| &t.name));
-            assert!(t.items.len() > 10);
-            println!("meaning: {}", meaning(&t.items[0].page).unwrap());
+            match tropes(i) {
+                // Servers such as CI's are turned away; that says nothing about a home connection.
+                Err(e) if e == SHUT => println!("tropes: {e}"),
+                t => {
+                    let t = t.unwrap();
+                    println!("tropes: {} {}, {}", t.page, t.items.len(), meaning(&t.items[0].page).unwrap());
+                    assert!(t.items.len() > 10);
+                }
+            }
         }
     }
 }
