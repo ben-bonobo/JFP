@@ -927,18 +927,20 @@ impl App {
                 landed_in_it || still > Duration::from_millis(1200) && h.lately(still + Duration::from_secs(4))
             }
         };
+        // Where little is whole, longer and longer steps; in the end take what there is, and start afresh at the next stop.
         if hop && h.hops < 12 {
+            let step = [0.5, 0.5, 0.5, 3.0, 5.0, 8.0, 12.0][(h.hops as usize).min(6)];
             let from = *self.hurt.from.get_or_insert(self.now.time);
             crate::log(&format!("damaged at {from:.1} s, looking on from {:.1} s", self.now.time));
             self.hurt.hops += 1;
             self.hurt.asked = Some(Instant::now());
             // Forward and by key frames: the next whole picture, never one before the hole.
-            self.m.cmd(&["seek", "0.5", "relative+keyframes"]).ok();
+            self.m.cmd(&["seek", &step.to_string(), "relative+keyframes"]).ok();
             self.alive = Instant::now();
             return true;
         }
-        if let (Some(from), false) = (self.hurt.from, hop) {
-            if self.hurt.back <= self.hurt.asked {
+        if let Some(from) = self.hurt.from {
+            if !hop && self.hurt.back <= self.hurt.asked {
                 return true;
             }
             let gap = (self.now.time - from).max(0.0);
@@ -958,7 +960,7 @@ impl App {
         let using = self.m.get("hwdec-current").as_str().unwrap_or("no").to_string();
         if using != "no" && !using.is_empty() {
             self.hurt.card = using;
-        } else if !self.hurt.card.is_empty() && self.frozen < 2 && self.hurt.returns < 40 && !self.hurt.lately(Duration::from_secs(2)) {
+        } else if !self.hurt.card.is_empty() && self.frozen < 2 && self.hurt.returns < 40 && !self.hurt.lately(Duration::from_secs(10)) {
             self.hurt.returns += 1;
             // A different wording each time, or the engine sees no change.
             let first = if self.hurt.returns % 2 == 1 { format!("{},{HWDEC}", self.hurt.card) } else { HWDEC.into() };
