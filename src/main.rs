@@ -6,6 +6,7 @@ mod browse;
 mod draw;
 mod engine;
 mod episodes;
+mod info;
 mod media;
 mod mpv;
 mod online;
