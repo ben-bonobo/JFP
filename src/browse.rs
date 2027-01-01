@@ -10,9 +10,6 @@ pub enum Act {
     Open(PathBuf),
     PlayAll(PathBuf),
     Play(PathBuf),
-    Settings,
-    Share,
-    Update,
 }
 #[derive(Clone)]
 pub struct Card {
@@ -33,6 +30,8 @@ pub struct Page {
     pub cards: Vec<Card>,
     pub focus: usize,
     pub scroll: f32,
+    /// The wheel scrolled the page: the focus may be out of view.
+    pub free: bool,
     /// Shown when there is nothing to pick.
     pub empty: &'static str,
 }
@@ -78,7 +77,7 @@ fn file_card(p: &Path, store: &Store, section: usize) -> Card {
 }
 
 impl Page {
-    pub fn home(store: &Store, update: Option<&str>) -> Page {
+    pub fn home(store: &Store) -> Page {
         let (mut sections, mut cards) = (vec![], vec![]);
         let cont = store.continue_list(4);
         if !cont.is_empty() {
@@ -96,26 +95,39 @@ impl Page {
         }
         let s = sections.len();
         sections.push("Browse".into());
-        for (name, p) in paths::places() {
+        for (name, p) in paths::folders() {
             let i = match name.as_str() {
                 "Videos" => icon::FILM,
                 "Music" => icon::NOTE,
                 "Pictures" => icon::IMAGE,
-                "Downloads" => icon::DOWN,
-                _ => icon::DISK,
+                _ => icon::DOWN,
             };
             cards.push(tile(&name, i, Act::Open(p), s));
         }
-        sections.push("More".into());
-        if let Some(v) = update {
-            cards.push(tile(v, icon::DOWN, Act::Update, s + 1));
+        match &paths::drives()[..] {
+            [] => {}
+            [(_, only)] => cards.push(tile("This PC", icon::DISK, Act::Open(only.clone()), s)),
+            _ => cards.push(tile("This PC", icon::DISK, Act::Open(PathBuf::new()), s)),
         }
-        cards.push(tile("Settings", icon::TUNE, Act::Settings, s + 1));
-        cards.push(tile("Share JFP", icon::QR, Act::Share, s + 1));
-        Page { title: "JFP".into(), dir: None, sections, cards, focus: 0, scroll: 0.0, empty: "" }
+        Page { title: "JFP".into(), dir: None, sections, cards, focus: 0, scroll: 0.0, free: false, empty: "" }
     }
 
+    /// The empty path stands for the list of drives.
     pub fn folder(dir: &Path, store: &Store, focus: Option<&Path>) -> Page {
+        if dir.as_os_str().is_empty() {
+            let cards = paths::drives().iter().map(|(n, p)| tile(n, icon::DISK, Act::Open(p.clone()), 0)).collect();
+            let sections = vec![String::new()];
+            return Page {
+                title: "This PC".into(),
+                dir: Some(PathBuf::new()),
+                sections,
+                cards,
+                focus: 0,
+                scroll: 0.0,
+                free: false,
+                empty: "",
+            };
+        }
         let (l, empty) = match media::list(dir) {
             Ok(l) => (l, "Nothing to play in this folder."),
             Err(_) => (media::Listing::default(), "This folder can't be opened."),
@@ -131,7 +143,16 @@ impl Page {
             cards.extend(l.files.iter().map(|f| file_card(f, store, 1)));
         }
         let at = focus.and_then(|f| cards.iter().position(|c| matches!(&c.act, Act::Play(p) | Act::Open(p) if p == f)));
-        Page { title: paths::label(dir), dir: Some(dir.to_path_buf()), sections, cards, focus: at.unwrap_or(0), scroll: 0.0, empty }
+        Page {
+            title: paths::label(dir),
+            dir: Some(dir.to_path_buf()),
+            sections,
+            cards,
+            focus: at.unwrap_or(0),
+            scroll: 0.0,
+            free: false,
+            empty,
+        }
     }
 
     /// Positions in page space (before scrolling) for a content width of `w`.
@@ -144,7 +165,7 @@ impl Page {
                 y += 52.0;
             }
             let big = self.cards.get(i).is_some_and(|c| c.section == s && c.pic.is_some());
-            let cols = ((w + GAP) / (if big { 390.0 } else { 330.0 } + GAP)).floor().max(2.0);
+            let cols = ((w + GAP) / (if big { 390.0 } else { 300.0 } + GAP)).floor().max(2.0);
             let cw = (w - GAP * (cols - 1.0)) / cols;
             let ch = if big { cw * 9.0 / 16.0 + CAPTION } else { TILE };
             let (mut n, gap_y) = (0usize, 20.0);
@@ -189,8 +210,14 @@ impl Page {
             _ => false,
         }
     }
+    /// The wheel moves the page and leaves the focus alone.
+    pub fn wheel(&mut self, by: f32, l: &Layout, view: f32) {
+        self.scroll = (self.scroll + by).clamp(0.0, (l.height - view).max(0.0));
+        self.free = true;
+    }
     /// Scroll so the focused card, and the heading above a first row, are on screen.
     pub fn follow(&mut self, l: &Layout, view: f32) {
+        self.free = false;
         let Some(r) = l.cards.get(self.focus) else { return };
         let first_row = l.cards.iter().position(|c| c.y >= r.y - 1.0) == l.cards.iter().position(|c| c.y == l.cards[0].y);
         let top = if first_row { 0.0 } else { r.y - 68.0 };
@@ -208,9 +235,9 @@ impl Page {
 mod tests {
     use super::*;
     fn page(tiles: usize, files: usize) -> Page {
-        let mut cards: Vec<Card> = (0..tiles).map(|i| tile(&i.to_string(), "", Act::Settings, 0)).collect();
+        let mut cards: Vec<Card> = (0..tiles).map(|i| tile(&i.to_string(), "", Act::Open(PathBuf::new()), 0)).collect();
         cards.extend((0..files).map(|i| file_card(Path::new(&format!("/x/{i}.mkv")), &Store::default(), 1)));
-        Page { title: "t".into(), dir: None, sections: vec!["a".into(), "b".into()], cards, focus: 0, scroll: 0.0, empty: "" }
+        Page { title: "t".into(), dir: None, sections: vec!["a".into(), "b".into()], cards, focus: 0, scroll: 0.0, free: false, empty: "" }
     }
     #[test]
     fn arrows_reach_every_card_and_stay_on_screen() {
@@ -231,6 +258,8 @@ mod tests {
             }
             while p.go("UP", &l) {}
             assert!(l.cards[p.focus].y == l.cards[0].y);
+            p.wheel(260.0, &l, 700.0);
+            assert!(p.free && l.cards[p.focus].y == l.cards[0].y, "the wheel leaves the focus alone");
             p.focus = 0;
             while p.go("RIGHT", &l) {}
             assert_eq!(p.focus, 25);

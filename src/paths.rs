@@ -19,14 +19,19 @@ pub fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
-/// (label, path) for every media folder and drive that exists.
-pub fn places() -> Vec<(String, PathBuf)> {
+/// (label, path) for every media folder that exists.
+pub fn folders() -> Vec<(String, PathBuf)> {
     let mut out: Vec<(String, PathBuf)> = Vec::new();
     for name in ["Videos", "Music", "Pictures", "Downloads"] {
         if let Some(p) = known_folder(name).filter(|p| p.is_dir()) {
             out.push((name.into(), p));
         }
     }
+    out
+}
+/// (label, path) for every drive.
+pub fn drives() -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
     #[cfg(windows)]
     {
         // SAFETY: no arguments; returns a bit mask of drive letters.

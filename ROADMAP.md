@@ -24,7 +24,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 - [x] Volume bar, scroll to seek, list of shortcuts
 - [x] Hint on first run
 
-## 0.3: What am I watching (this release)
+## 0.3: What am I watching (done)
 
 - [x] Story, cast, characters, themes and links for films and shows
 - [x] Recognises files by name, length, IMDb number and fingerprint; asks when unsure

@@ -12,6 +12,7 @@ Read from three metres, used with five buttons.
 - **Familiar from streaming:** the last thing you watched large on top, *Skip intro*, *Next episode* and the episode list where people look for them.
 - **Motion explains, nothing decorates.** Controls fade in 180 ms, a pause flashes its symbol for 450 ms. No idle animation.
 - **Every screen works with arrows, OK and Back.** Left and right change a value, OK confirms, Back always goes one step up.
+- **With a mouse it behaves like everything else.** The wheel scrolls and never selects. Back is a button you can see, in every menu and over every film. Close sits in the top right corner. Nothing is reachable by right-click alone.
 - **Spoilers need a press.** Names of tropes sit one level down, how they are used one more.
 - **Words:** sentence case, short, the name people would say. "Sound", not "Audio tracks".
 

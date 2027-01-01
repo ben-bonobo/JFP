@@ -5,7 +5,8 @@ use std::collections::HashSet;
 
 /// Lines of story before "Read it all".
 const STORY: usize = 7;
-const LH: f32 = 34.0;
+/// A line of text: y, size, weight, colour, words.
+pub type Words = (f32, f32, W, u32, String);
 
 /// Pages opened in the browser.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -31,6 +32,8 @@ pub struct About {
     tropes: Option<(String, Result<Tropes, String>)>,
     trope: usize,
     revealed: bool,
+    /// The whole story is shown.
+    full: bool,
     meanings: HashMap<String, String>,
     /// Films and shows on the home screen.
     home: HashMap<PathBuf, Box<Info>>,
@@ -50,6 +53,7 @@ impl About {
             tropes: None,
             trope: 0,
             revealed: false,
+            full: false,
             meanings: HashMap::new(),
             home: HashMap::new(),
             asked: HashSet::new(),
@@ -75,7 +79,7 @@ impl App {
         let Some(key) = self.q.now().map(Source::key) else { return };
         if self.about.file != key {
             let a = &mut self.about;
-            (a.info, a.why, a.matches, a.who, a.tropes, a.busy) = (None, None, None, None, None, false);
+            (a.info, a.why, a.matches, a.who, a.tropes, a.busy, a.full) = (None, None, None, None, None, false, false);
             a.file = key.clone();
         }
         if self.now.kind == Some(Kind::Video) && self.now.dur > 120.0 && info::telling(&key) {
@@ -97,7 +101,7 @@ impl App {
             return;
         }
         self.m.set("pause", "yes");
-        self.panel = Some(Panel { kind: PanelKind::Ask, focus: 0 });
+        self.panel = Panel::new(PanelKind::Ask, 0);
         self.dirty = true;
     }
     fn look(&mut self, asked: bool) {
@@ -208,7 +212,6 @@ impl App {
 
     pub(super) fn about_parent(&self, k: PanelKind) -> Option<(PanelKind, RowId)> {
         Some(match k {
-            PanelKind::Story => (PanelKind::About, RowId::Story),
             PanelKind::Person => (PanelKind::About, RowId::Who(self.about.who.as_ref().map_or(0, |w| w.0))),
             PanelKind::Tropes => (PanelKind::About, RowId::TropesOpen),
             PanelKind::Trope => (PanelKind::Tropes, RowId::Trope(self.about.trope)),
@@ -219,7 +222,7 @@ impl App {
     pub(super) fn about_title(&self, k: PanelKind) -> String {
         let a = &self.about;
         match k {
-            PanelKind::About | PanelKind::Story => a.info.as_ref().map_or("What is this?".into(), |i| i.title.clone()),
+            PanelKind::About => a.info.as_ref().map_or("What is this?".into(), |i| i.title.clone()),
             PanelKind::Person => a.who.as_ref().map_or(String::new(), |w| w.1.name.clone()),
             PanelKind::Tropes => "Tropes".into(),
             PanelKind::Trope => a.trope().map_or(String::new(), |t| t.name.clone()),
@@ -241,8 +244,8 @@ impl App {
         match (k, &a.info) {
             (PanelKind::About, Some(i)) => {
                 let mut v = Vec::new();
-                if self.fonts.wrap(i.plot(), 24.0, W::Reg, self.panel_width() - 88.0, 99).len() > STORY {
-                    v.push(row(RowId::Story, "Read it all", ""));
+                if self.type_.wrap(i.plot(), 24.0, W::Reg, self.panel_width() - 88.0, STORY + 1).len() > STORY {
+                    v.push(row(RowId::Story, if a.full { "Show less" } else { "Read it all" }, ""));
                 }
                 v.extend(i.people().enumerate().map(|(n, p)| row(RowId::Who(n), &p.name, &p.role)));
                 v.push(row(RowId::TropesOpen, "Tropes", ""));
@@ -288,7 +291,12 @@ impl App {
     pub(super) fn about_act(&mut self, id: RowId) -> bool {
         match id {
             RowId::AboutOpen => self.open_about(),
-            RowId::Story => self.open_panel(PanelKind::Story),
+            RowId::Story => {
+                self.about.full ^= true;
+                if let Some(p) = &mut self.panel {
+                    p.scroll = 0.0;
+                }
+            }
             RowId::Known(_) => {}
             RowId::Who(n) => {
                 let Some(p) = self.about.info.as_ref().and_then(|i| i.people().nth(n).cloned()) else { return true };
@@ -354,18 +362,18 @@ impl App {
 
     // ---- drawing ---------------------------------------------------------------------------------------------------
 
-    /// The words above the rows. Returns where the rows start.
-    pub(super) fn about_words(&self, d: &mut Draw, k: PanelKind, x: f32, w: f32, h: f32) -> f32 {
+    /// The words above the rows, and where the rows start. Nothing is scrolled yet.
+    pub(super) fn about_words(&self, k: PanelKind, w: f32) -> (Vec<Words>, f32) {
         let a = &self.about;
         let mut y = 124.0;
+        let mut all: Vec<Words> = Vec::new();
         let mut put = |y: &mut f32, s: &str, size: f32, weight: W, ink: u32, lines: usize| {
-            for l in d.fonts.wrap(s, size, weight, w, lines) {
-                d.text(x, *y, size, weight, ink, Al::Left, &l);
+            for l in self.type_.wrap(s, size, weight, w, lines) {
+                all.push((*y, size, weight, ink, l));
                 *y += size * 0.5 + 22.0;
             }
         };
-        let room = |y: f32| (((h - y - 40.0) / LH) as usize).max(1);
-        match (k, &a.info) {
+        let top = match (k, &a.info) {
             (PanelKind::About, Some(i)) => {
                 if let Some(e) = &i.episode {
                     let name = if e.title.is_empty() { String::new() } else { format!(" · {}", e.title) };
@@ -379,7 +387,7 @@ impl App {
                 ];
                 put(&mut y, &facts.into_iter().flatten().collect::<Vec<_>>().join(" · "), 22.0, W::Reg, draw::MID, 2);
                 y += 6.0;
-                put(&mut y, i.plot(), 24.0, W::Reg, draw::HI, STORY);
+                put(&mut y, i.plot(), 24.0, W::Reg, draw::HI, if a.full { 999 } else { STORY });
                 y += 4.0;
                 if !i.by.is_empty() {
                     put(
@@ -406,15 +414,8 @@ impl App {
                 put(&mut y, s, 24.0, W::Reg, draw::MID, 4);
                 y + 8.0
             }
-            (PanelKind::Story, Some(i)) => {
-                let n = room(y) - 1;
-                put(&mut y, i.plot(), 24.0, W::Reg, draw::HI, n);
-                let from = if i.is_film() { "Text: Wikipedia, CC BY-SA 4.0" } else { "Text: TVmaze, CC BY-SA 4.0" };
-                put(&mut y, from, 20.0, W::Reg, draw::MID, 1);
-                y
-            }
             (PanelKind::Person, _) => {
-                let Some((_, p, known)) = &a.who else { return y };
+                let Some((_, p, known)) = &a.who else { return (all, y) };
                 if !p.role.is_empty() {
                     put(&mut y, &format!("Plays {}", p.role), 24.0, W::Reg, draw::MID, 2);
                 }
@@ -445,15 +446,14 @@ impl App {
                 y + 8.0
             }
             (PanelKind::Trope, _) => {
-                let Some(t) = a.trope() else { return y };
+                let Some(t) = a.trope() else { return (all, y) };
                 let m =
                     a.meanings.get(&t.page).map_or("Looking it up…", |m| if m.is_empty() { "No short explanation." } else { m.as_str() });
-                put(&mut y, m, 24.0, W::Reg, draw::HI, 9);
+                put(&mut y, m, 24.0, W::Reg, draw::HI, 999);
                 if a.revealed && !t.example.is_empty() {
                     y += 12.0;
                     put(&mut y, "Here", 24.0, W::Semi, draw::HI, 1);
-                    let n = room(y).saturating_sub(4).max(2);
-                    put(&mut y, &t.example, 24.0, W::Reg, draw::HI, n);
+                    put(&mut y, &t.example, 24.0, W::Reg, draw::HI, 999);
                 }
                 put(&mut y, "Text: All The Tropes, CC BY-SA 4.0", 20.0, W::Reg, draw::MID, 1);
                 y + 8.0
@@ -469,7 +469,8 @@ impl App {
                 y + 8.0
             }
             _ => y,
-        }
+        };
+        (all, top)
     }
     /// A photo, or the initials when there is none.
     pub(super) fn about_face(&mut self, d: &mut Draw, n: usize, r: Rect, slots: &mut Vec<Slot>) {
