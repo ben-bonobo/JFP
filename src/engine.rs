@@ -72,7 +72,13 @@ fn file_sha(p: &std::path::Path) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let mut f = std::fs::File::open(p).map_err(|e| e.to_string())?;
     let mut h = Sha256::new();
-    std::io::copy(&mut f, &mut h).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        match std::io::Read::read(&mut f, &mut buf).map_err(|e| e.to_string())? {
+            0 => break,
+            n => h.update(&buf[..n]),
+        }
+    }
     Ok(crate::update::hex(&h.finalize()))
 }
 
