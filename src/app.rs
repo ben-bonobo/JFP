@@ -536,6 +536,13 @@ impl App {
                 match s.step(&self.m) {
                     Step::Wait => {}
                     Step::Open(t) => self.open(&t),
+                    Step::AtVolume(k) => {
+                        if let Some((r, _)) = self.hits.iter().find(|h| h.1 == Hit::Vol) {
+                            let s = self.scale();
+                            let at = |v: f32| ((v * s) as i64).to_string();
+                            self.m.cmd(&["mouse", &at(r.x + r.w * k), &at(r.cy())]).ok();
+                        }
+                    }
                     Step::Exit(c) => return c,
                 }
             }
@@ -2980,6 +2987,8 @@ struct Script {
 enum Step {
     Wait,
     Open(String),
+    /// Move the pointer to this part of the volume bar, wherever the window puts it.
+    AtVolume(f32),
     Exit(i32),
 }
 impl Script {
@@ -3042,6 +3051,7 @@ impl Script {
                 let at = |v: &str, k: &str| ((v.parse().unwrap_or(0.0) * d[k].as_f64().unwrap_or(0.0)) as i64).to_string();
                 m.cmd(&["mouse", &at(x, "w"), &at(y, "h")]).ok();
             }
+            "at-volume" => out = Step::AtVolume(arg.parse().unwrap_or(0.5)),
             "shot" => {
                 // mpv can't picture the window while nothing plays; that says nothing about JFP.
                 if let Err(e) = m.cmd(&["screenshot-to-file", arg, "window"]) {
