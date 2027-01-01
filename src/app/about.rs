@@ -151,7 +151,8 @@ impl App {
                 if let Ok(i) = &r {
                     self.about.home.insert(p.clone(), i.clone());
                 }
-                if self.playing && self.about.file == p {
+                // The film may have been closed while its answer was on the way.
+                if self.about.file == p {
                     self.about.busy = false;
                     match r {
                         Ok(i) => (self.about.info, self.about.why) = (Some(i), None),
@@ -165,11 +166,14 @@ impl App {
                             self.about.why = Some(w);
                         }
                     }
-                    self.describe();
+                    if self.playing {
+                        self.describe();
+                    }
                     if self.panel.as_ref().is_some_and(|p| p.kind == PanelKind::About) {
                         self.want_faces();
                     }
-                } else if !self.playing && self.panel.is_none() {
+                }
+                if !self.playing && self.panel.is_none() {
                     self.refresh();
                 }
             }
@@ -318,6 +322,9 @@ impl App {
                 let Some(m) = self.about.matches.as_ref().and_then(|m| m.as_ref().ok()?.get(n).cloned()) else { return true };
                 self.about.send(Job::Choose(self.about.file.clone(), m.id));
                 (self.about.info, self.about.why, self.about.matches, self.about.busy) = (None, None, None, true);
+                // A whole show changes its name at once.
+                self.about.home.clear();
+                self.about.asked.clear();
                 self.open_panel(PanelKind::About);
             }
             RowId::Web(w) => self.open_web(w),

@@ -289,12 +289,16 @@ fn sure_show<'a>(found: &'a [Value], a: &Ask) -> Option<&'a Value> {
             .to_string();
         country.as_ref().is_none_or(|c| *c == code)
     };
-    let year = |s: &Value| a.year.is_none_or(|y| year_of(&s["premiered"]).is_some_and(|p| p.abs_diff(y) <= 1));
-    found.iter().find(|s| same(s["name"].as_str().unwrap_or(""), &a.title) && year(s)).or_else(|| {
-        // The year in an episode's name is often the episode's own, so a single exact title wins without it.
-        let exact: Vec<&Value> = found.iter().filter(|s| same(s["name"].as_str().unwrap_or(""), title) && here(s)).collect();
-        exact.iter().find(|s| year(s)).or(exact.first().filter(|_| exact.len() == 1 || a.year.is_none())).copied()
-    })
+    let titled = |t: &[String]| found.iter().filter(|s| same(s["name"].as_str().unwrap_or(""), t)).collect::<Vec<_>>();
+    let mut exact = titled(&a.title);
+    if exact.is_empty() {
+        exact = titled(title).into_iter().filter(|s| here(s)).collect();
+    }
+    // The year in an episode's name is often the episode's own, so it only decides between shows of one name.
+    if let (true, Some(y)) = (exact.len() > 1, a.year) {
+        exact.retain(|s| year_of(&s["premiered"]).is_some_and(|p| p.abs_diff(y) <= 1));
+    }
+    (exact.len() == 1).then(|| exact[0])
 }
 fn person(c: &Value) -> Person {
     let p = &c["person"];
@@ -790,7 +794,15 @@ fn write(f: &Path, v: &impl Serialize) {
 }
 /// What is already known about a file, without asking anyone.
 pub fn cached(p: &Path) -> Option<Info> {
-    read(&file(&key(p)).with_extension("json"), FRESH * 4)
+    kept(p, FRESH * 4)
+}
+/// An answer on disk, unless the person has picked another show or film for this name since.
+fn kept(p: &Path, age: Duration) -> Option<Info> {
+    let i: Info = read(&file(&key(p)).with_extension("json"), age)?;
+    agrees(&i, choices().get(&choice_key(&ask(p)))).then_some(i)
+}
+fn agrees(i: &Info, chosen: Option<&String>) -> bool {
+    chosen.is_none_or(|c| *c == i.id)
 }
 /// Asked lately, and nobody knew.
 fn hopeless(p: &Path) -> bool {
@@ -828,7 +840,7 @@ pub enum Found {
 }
 fn look(p: &Path, minutes: f64, fingerprint: bool, asked: bool) -> Result<Box<Info>, Why> {
     let f = file(&key(p));
-    if let Some(i) = read(&f.with_extension("json"), FRESH) {
+    if let Some(i) = kept(p, FRESH) {
         return Ok(Box::new(i));
     }
     if !asked && hopeless(p) {
@@ -973,6 +985,8 @@ mod tests {
         assert_eq!(pick("The Office UK", None), Some(json!(1)));
         assert_eq!(pick("The Office", Some(2005)), Some(json!(2)));
         assert_eq!(pick("Office Girls", Some(2014)), Some(json!(3)));
+        assert_eq!(pick("The Office", None), None, "two shows, no way to tell");
+        assert_eq!(pick("The Office", Some(2015)), None);
         assert_eq!(pick("Officer", None), None);
     }
     fn film(id: &str, name: &str, year: u32, min: u32) -> Value {
@@ -1012,6 +1026,14 @@ mod tests {
         assert_eq!(t[1].example, "Him.");
         let i = Info { year: Some(2021), ..Info::default() };
         assert!(about(p, &i) && !about(p, &Info { year: Some(1950), ..Info::default() }));
+    }
+    #[test]
+    fn a_choice_overrules_what_was_kept() {
+        let i = Info { id: "tvmaze:1".into(), ..Info::default() };
+        assert!(agrees(&i, None) && agrees(&i, Some(&"tvmaze:1".into())) && !agrees(&i, Some(&"tvmaze:2".into())));
+        let k = |p: &str| choice_key(&ask(Path::new(p)));
+        assert_eq!(k("/v/Night.Shift.S01E01.mkv"), k("/v/Season 2/night shift 2x05.mkv"), "one choice for the whole show");
+        assert_ne!(k("/v/Harbor.2021.mkv"), k("/v/Harbor.1999.mkv"));
     }
     #[test]
     fn markup_never_breaks_the_reader() {
