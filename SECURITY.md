@@ -22,6 +22,7 @@ Only the latest release gets fixes. JFP updates itself.
 | A DLL planted in the Downloads folder | System libraries load from System32 only | [`src/main.rs`](src/main.rs) |
 | Another program talks to JFP | The local channel belongs to your user and can do one thing: open media | [`src/platform.rs`](src/platform.rs) |
 | A tampered build or dependency | Actions pinned to commits, minimal permissions, `cargo-deny`, CodeQL, signed build records | [`.github/workflows`](.github/workflows) |
+| A change that skips the checks | `main` takes only pull requests with green CI, can't be force-pushed or deleted | [`.github/rulesets/main.json`](.github/rulesets/main.json) |
 
 ## Limits, said plainly
 

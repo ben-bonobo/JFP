@@ -32,7 +32,7 @@ cargo build --release
 ./tests/smoke.ps1 -Exe target/release/JFP.exe    # the path cargo prints, if it differs
 ```
 
-CI runs all of it, plus the installer, on every pull request.
+CI runs all of it, plus the installer, on every pull request. `main` only takes pull requests whose `check`, `dependencies` and `windows` jobs are green ([`.github/rulesets/main.json`](.github/rulesets/main.json), applied with `scripts/protect-main.sh`), because a merge with a new version reaches every user.
 
 ### Driving the window from a script
 
