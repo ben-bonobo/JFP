@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -21,6 +22,28 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+
+  # Proves on main that the release key in the secrets is one the player trusts, so a release never stops at signing.
+  signing-key:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Sign and check a test line
+        env:
+          KEY: ${{ secrets.JFP_UPDATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::The secret JFP_UPDATE_KEY is missing. Run scripts/owner-setup.ps1."; exit 1; fi
+          (umask 077; printf '%s\n' "$KEY" > key.pem)
+          openssl pkey -in key.pem -pubout > signer.pem
+          printf 'JFP.exe 0.0.0 %064d\n' 0 > signed.txt
+          openssl pkeyutl -sign -inkey key.pem -rawin -in signed.txt -out sig.bin
+          rm -f key.pem
+          if ! grep -qxF "$(grep -v -- ----- signer.pem)" scripts/update-key.pub.pem; then
+            echo "::error::JFP_UPDATE_KEY is not one of the keys in scripts/update-key.pub.pem. Merge the key's pull request, or run scripts/owner-setup.ps1."; exit 1
+          fi
+          openssl pkeyutl -verify -pubin -inkey signer.pem -rawin -in signed.txt -sigfile sig.bin
 
   dependencies:
     runs-on: ubuntu-24.04

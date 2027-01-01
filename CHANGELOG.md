@@ -6,6 +6,8 @@ Newest first. Versions follow [semantic versioning](https://semver.org).
 
 **Trust**
 - Updates are signed with JFP's own key. The player refuses an update without a valid signature, and the signature names the version, so an old file can't come back as a new one
+- `scripts/owner-setup.ps1` checks everything before it changes anything, stops at the first failed step, and turns on Dependabot alerts before its fixes
+- CI proves on every change to `main` that the release key is one the player trusts
 
 **Install**
 - Scoop: `scoop bucket add jfp https://github.com/ben-bonobo/JFP`, then `scoop install jfp/jfp`

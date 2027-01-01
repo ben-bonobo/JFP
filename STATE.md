@@ -4,7 +4,7 @@
 
 **Works:** see [CHANGELOG.md](CHANGELOG.md). **Tested:** see [docs/TESTING.md](docs/TESTING.md).
 
-**Updates:** signed with Ed25519 from the next release on. Until the owner runs `scripts/owner-setup.ps1` once and merges the pull request it opens, the release job stops at *Sign the update* and publishes nothing. Installs: installer, portable, Scoop (this repository is the bucket); winget manifests in `packaging/winget` wait for their first submission.
+**Updates:** signed with Ed25519 from the next release on. The key is the secret `JFP_UPDATE_KEY`; its public half is `scripts/update-key.pub.pem`, and CI's *signing-key* job on `main` proves the two match. `scripts/owner-setup.ps1` stops at the first failed step. Installs: installer, portable, Scoop (this repository is the bucket); winget manifests in `packaging/winget` wait for their first submission.
 
 **Known gaps**
 - Not code-signed: SmartScreen warns on first start
