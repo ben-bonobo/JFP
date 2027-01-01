@@ -17,6 +17,7 @@ VersionInfoVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\JFP
 PrivilegesRequired=lowest
 MinVersion=10.0.17763
+SetupArchitecture=x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; Setup never runs elevated, and its guard would be passed on to the player it starts.
@@ -43,6 +44,9 @@ SolidCompression=no
 WelcomeLabel1=Just F* Play
 WelcomeLabel2=This installs JFP {#AppVersion}, a media player that opens full screen, plays everything and finds the subtitles.%n%nIt is free and open source, needs no admin rights and nothing else to be installed.
 ClickNext=Click Next to continue.
+WizardSelectTasks=Two quick choices
+SelectTasksDesc=You can change both later.
+SelectTasksLabel2=Pick what you want, then click Install.
 FinishedHeadingLabel=JFP is ready
 FinishedLabel=Open any video, song or photo with JFP, or start it from the Start menu.
 FinishedLabelNoIcons=Open any video, song or photo with JFP, or start it from the Start menu.
@@ -71,6 +75,13 @@ Filename: "{app}\JFP.exe"; Parameters: "--unregister"; Flags: runhidden; RunOnce
 Type: files; Name: "{app}\JFP.old.exe"
 
 [Code]
+procedure CurPageChanged(Page: Integer);
+begin
+  { The choices are the last page before copying, so the button says what it does. }
+  if Page = wpSelectTasks then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Data: String;
