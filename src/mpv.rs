@@ -57,6 +57,13 @@ struct RawProp {
     data: *mut c_void,
 }
 #[repr(C)]
+struct RawLog {
+    prefix: *const c_char,
+    level: *const c_char,
+    text: *const c_char,
+    n: c_int,
+}
+#[repr(C)]
 struct RawHook {
     name: *const c_char,
     id: u64,
@@ -97,6 +104,7 @@ api! {
     command_ret: fn(Handle, *const *const c_char, *mut Node) -> c_int;
     wait_event: fn(Handle, f64) -> *mut RawEvent;
     wakeup: fn(Handle);
+    request_log_messages: fn(Handle, *const c_char) -> c_int;
     hook_add: fn(Handle, u64, *const c_char, c_int) -> c_int;
     hook_continue: fn(Handle, u64) -> c_int;
     error_string: fn(c_int) -> *const c_char;
@@ -179,6 +187,8 @@ pub enum Event {
     Message(Vec<String>),
     Prop(String, Value),
     Hook(String, u64),
+    /// Something the engine warns about.
+    Log(String),
     Other,
 }
 
@@ -291,6 +301,9 @@ impl Mpv {
     pub fn observe(&self, name: &str) {
         unsafe { (api().observe_property)(self.0, 0, c(name).as_ptr(), FMT_NODE) };
     }
+    pub fn listen_to_warnings(&self) {
+        unsafe { (api().request_log_messages)(self.0, c("warn").as_ptr()) };
+    }
     pub fn hook(&self, name: &str) {
         unsafe { (api().hook_add)(self.0, 0, c(name).as_ptr(), 50) };
     }
@@ -307,6 +320,10 @@ impl Mpv {
             match e.id {
                 0 => Event::None,
                 1 => Event::Shutdown,
+                2 if !e.data.is_null() => {
+                    let l = &*(e.data as *const RawLog);
+                    Event::Log(format!("{}: {}", s(l.prefix), s(l.text).trim_end()))
+                }
                 6 if !e.data.is_null() => Event::StartFile(*(e.data as *const i64)),
                 7 if !e.data.is_null() => {
                     let d = &*(e.data as *const RawEndFile);

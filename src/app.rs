@@ -120,7 +120,6 @@ enum PanelKind {
     Ask,
     /// What is playing: story, cast, tropes, and what else it could be.
     About,
-    Story,
     Person,
     Tropes,
     Trope,
@@ -133,6 +132,24 @@ enum PanelKind {
 struct Panel {
     kind: PanelKind,
     focus: usize,
+    /// How far the contents are scrolled. The wheel changes it, and never the focus.
+    scroll: f32,
+    /// Keys moved the focus: bring it into view.
+    reveal: bool,
+    at: Instant,
+}
+impl Panel {
+    fn new(kind: PanelKind, focus: usize) -> Option<Panel> {
+        Some(Panel { kind, focus, scroll: 0.0, reveal: true, at: Instant::now() })
+    }
+}
+/// Where the film is being moved to. Several notches or presses become one jump.
+struct Goal {
+    to: f64,
+    at: Instant,
+    sent: f64,
+    sent_at: Instant,
+    exact: bool,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum RowId {
@@ -184,7 +201,7 @@ enum RowId {
     Screen,
     AutoUpdate,
     UpdateNow,
-    Register,
+    Share,
     DefaultApp,
     Info,
 }
@@ -200,6 +217,7 @@ struct Row {
 enum Btn {
     Prev,
     Play,
+    Stop,
     Next,
     Subs,
     Audio,
@@ -211,8 +229,19 @@ enum Btn {
     List,
     Info,
 }
+/// Buttons in the upper corners.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Top {
+    Back,
+    Update,
+    Settings,
+    Minimise,
+    Window,
+    Close,
+}
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
+    Top(Top),
     Card(usize),
     Btn(usize),
     Bar,
@@ -274,6 +303,8 @@ struct App {
     m: Arc<Mpv>,
     about: about::About,
     fonts: Fonts,
+    /// For measuring text while `fonts` is out drawing.
+    type_: Fonts,
     store: Store,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -292,6 +323,8 @@ struct App {
     moved_at: Instant,
     pointer_hidden: bool,
     vol_drag: bool,
+    /// The corner button under the remote, while browsing.
+    top: Option<usize>,
     /// Shows the volume for a moment after a change.
     vol_at: Option<Instant>,
     scrub: bool,
@@ -313,8 +346,16 @@ struct App {
     peek: Option<(f64, RgbImage)>,
     peek_asked: f64,
     seeks: (Instant, u32),
+    goal: Option<Goal>,
+    menu_closed: Instant,
+    /// When the film last moved on, and what was tried since it froze.
+    alive: Instant,
+    frozen: u8,
+    warned: (String, u32),
     offered: Option<Offer>,
     errors: u32,
+    /// The last position the engine reported.
+    was: f64,
     upd: Upd,
     dirty: bool,
     saved: Instant,
@@ -353,7 +394,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
     let m = Arc::new(Mpv::new(&[
         // Picture: best renderer first, hardware decoding wherever it is known to be safe.
         ("vo", "gpu-next,gpu,"),
-        ("hwdec", "auto-safe"),
+        ("hwdec", HWDEC),
         ("force-window", "immediate"),
         ("idle", "yes"),
         ("fullscreen", full),
@@ -419,6 +460,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
     ] {
         m.observe(p);
     }
+    m.listen_to_warnings();
     m.hook("on_load");
     m.hook("on_preloaded");
     let binds: String = KEYS.iter().map(|k| format!("{k} script-binding main/{}\n", k.replace('+', "PLUS"))).collect();
@@ -473,6 +515,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
     let mut a = App {
         about: about::About::new(desk),
         fonts: Fonts::new(),
+        type_: Fonts::new(),
         pages: vec![],
         playing: false,
         external: false,
@@ -490,6 +533,7 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
         moved_at: t0,
         pointer_hidden: false,
         vol_drag: false,
+        top: None,
         vol_at: None,
         scrub: false,
         hits: vec![],
@@ -510,15 +554,21 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
         peek: None,
         peek_asked: -1.0,
         seeks: (t0, 0),
+        goal: None,
+        menu_closed: t0.checked_sub(Duration::from_secs(5)).unwrap_or(t0),
+        alive: t0,
+        frozen: 0,
+        warned: (String::new(), 0),
         offered: None,
         errors: 0,
+        was: 0.0,
         upd: Upd::Idle,
         dirty: true,
         saved: t0,
         drop_time: 0,
         window_title: String::new(),
     };
-    a.pages.push(Page::home(&a.store, None));
+    a.pages.push(Page::home(&a.store));
     a.know_home();
     if a.store.prefs.fullscreen && !windowed {
         if let Some(s) = a.store.prefs.screen.filter(|s| *s < platform::screens() && platform::screens() > 1) {
@@ -542,8 +592,11 @@ pub fn run(target: Option<String>, script: Option<String>, windowed: bool) -> Re
 impl App {
     fn main_loop(&mut self, mut script: Option<Script>) -> i32 {
         loop {
-            let busy =
-                self.vol_at.is_some() || self.toast.is_some() || self.flash.is_some() || self.osc_at.elapsed() < Duration::from_millis(250);
+            let busy = self.goal.is_some()
+                || self.vol_at.is_some()
+                || self.toast.is_some()
+                || self.flash.is_some()
+                || self.osc_at.elapsed() < Duration::from_millis(250);
             let mut wait = if busy {
                 0.016
             } else if script.is_some() {
@@ -607,6 +660,11 @@ impl App {
                     _ => Some(Kind::Video),
                 };
                 self.peek = None;
+                self.goal = None;
+                self.alive = Instant::now();
+                if std::mem::take(&mut self.frozen) > 1 {
+                    self.m.set("hwdec", HWDEC);
+                }
                 self.dirty = true;
             }
             Event::Hook(name, id) => {
@@ -616,6 +674,13 @@ impl App {
                     self.before_play();
                 }
                 self.m.hook_done(id);
+            }
+            Event::Log(l) => {
+                // Enough to explain a problem, not enough to fill a disk.
+                if l != self.warned.0 && self.warned.1 < 200 {
+                    crate::log(&format!("engine: {l}"));
+                    self.warned = (l, self.warned.1 + 1);
+                }
             }
             Event::FileLoaded => self.loaded(),
             Event::EndFile { entry, reason } => self.ended(entry, reason),
@@ -641,7 +706,13 @@ impl App {
             }
             "time-pos" => {
                 let old = n.time as i64;
-                n.time = f.unwrap_or(n.time);
+                if f.is_some_and(|t| t != self.was) {
+                    self.was = f.unwrap_or(0.0);
+                    self.alive = Instant::now();
+                }
+                if self.goal.is_none() {
+                    n.time = f.unwrap_or(n.time);
+                }
                 // Redraw once a second, not once a frame.
                 let tick = old != n.time as i64 && (self.osc || n.kind == Some(Kind::Audio));
                 let offer = self.offer();
@@ -651,13 +722,19 @@ impl App {
                 self.offered = offer;
             }
             "duration" => n.dur = f.unwrap_or(0.0),
-            "pause" => n.pause = v.as_bool().unwrap_or(false),
+            "pause" => {
+                n.pause = v.as_bool().unwrap_or(false);
+                self.alive = Instant::now();
+            }
             "volume" => n.volume = f.unwrap_or(100.0),
             "mute" => n.mute = v.as_bool().unwrap_or(false),
             "speed" => n.speed = f.unwrap_or(1.0),
             "fullscreen" => n.full = v.as_bool().unwrap_or(false),
             "focused" => n.focused = v.as_bool().unwrap_or(true),
-            "paused-for-cache" => n.buffering = v.as_bool().unwrap_or(false),
+            "paused-for-cache" => {
+                n.buffering = v.as_bool().unwrap_or(false);
+                self.alive = Instant::now();
+            }
             "chapter-list" => {
                 let all = v.as_array().cloned().unwrap_or_default();
                 n.marks = all.iter().filter_map(|c| Some((c["time"].as_f64()?, c["title"].as_str().unwrap_or("").to_string()))).collect();
@@ -780,6 +857,8 @@ impl App {
         if self.osc && Instant::now() > self.osc_until && !self.now.pause && !self.scrub && self.panel.is_none() {
             self.show_osc(false);
         }
+        self.reach_goal();
+        self.unfreeze();
         if self.playing && self.saved.elapsed() > Duration::from_secs(5) {
             self.saved = Instant::now();
             self.remember();
@@ -787,6 +866,34 @@ impl App {
         }
     }
 
+    /// A film that should run but stands still: say so in the log, nudge it, then decode it without the graphics card.
+    fn unfreeze(&mut self) {
+        let n = &self.now;
+        let runs = self.playing && n.kind == Some(Kind::Video) && !n.pause && !n.buffering && n.dur > 0.0 && n.time < n.dur - 3.0;
+        if !runs || self.goal.is_some() || self.frozen > 2 {
+            return;
+        }
+        if self.alive.elapsed() < Duration::from_secs(if self.frozen == 0 { 5 } else { 8 }) {
+            return;
+        }
+        let facts =
+            ["video-codec", "hwdec-current", "video-params/pixelformat", "seeking", "core-idle", "eof-reached", "demuxer-cache-duration"];
+        let facts: Vec<String> = facts.iter().map(|f| format!("{f}={}", self.m.get(f))).collect();
+        crate::log(&format!("frozen at {:.1} s, step {}: {}", self.now.time, self.frozen, facts.join(" ")));
+        match self.frozen {
+            0 => {
+                self.m.cmd(&["seek", &format!("{:.2}", self.now.time), "absolute+keyframes"]).ok();
+            }
+            1 => {
+                self.m.set("hwdec", "no");
+                self.m.cmd(&["seek", &format!("{:.2}", self.now.time), "absolute+keyframes"]).ok();
+                self.say("This video froze. Trying without the graphics card");
+            }
+            _ => self.say("This video doesn't play on from here"),
+        }
+        self.frozen += 1;
+        self.alive = Instant::now();
+    }
     fn say(&mut self, s: impl Into<String>) {
         self.toast = Some((s.into(), Instant::now()));
         self.dirty = true;
@@ -1100,6 +1207,12 @@ impl App {
         self.m.cmd(&["stop"]).ok();
         self.set_title("JFP");
     }
+    /// Stop for good: the film closes and the start screen comes up.
+    fn stop_all(&mut self) {
+        self.leave();
+        self.pages.truncate(1);
+        self.refresh();
+    }
     /// Stop and show where the file lives.
     fn leave(&mut self) {
         let file = self.q.now().and_then(Source::path).cloned();
@@ -1122,19 +1235,14 @@ impl App {
     }
     /// Rebuild the current page with fresh progress, keeping the focus.
     fn refresh(&mut self) {
-        let new = match &self.upd {
-            Upd::Found(r) => Some(format!("Update to {}", r.version)),
-            Upd::Ready(v, _) => Some(format!("Restart into {v}")),
-            _ => None,
-        };
         let Some(old) = self.pages.pop() else { return };
         let act = old.cards.get(old.focus).map(|c| c.act.clone());
         let mut p = match &old.dir {
             Some(d) => Page::folder(d, &self.store, None),
-            None => Page::home(&self.store, new.as_deref()),
+            None => Page::home(&self.store),
         };
         p.focus = act.and_then(|a| p.cards.iter().position(|c| c.act == a)).unwrap_or(0);
-        p.scroll = old.scroll;
+        (p.scroll, p.free) = (old.scroll, old.free);
         // Something new to continue: that is what you most likely want next.
         if p.dir.is_none() && p.cards.first().map(|c| &c.act) != old.cards.first().map(|c| &c.act) {
             p.focus = 0;
@@ -1171,17 +1279,41 @@ impl App {
         } else {
             60.0
         };
-        let how = if n == 0 { "relative+exact" } else { "relative+keyframes" };
-        self.m.cmd(&["seek", &(by * dir).to_string(), how]).ok();
+        self.go_by(by * dir);
+    }
+    /// Move by seconds from where the film is heading. mpv's own relative steps land on key frames, which can lie
+    /// ten seconds apart: a small step forward could even go back.
+    fn go_by(&mut self, by: f64) {
+        let end = if self.now.dur > 0.0 { self.now.dur - 1.0 } else { f64::MAX };
+        let from = self.goal.as_ref().map_or(self.now.time, |g| g.to);
+        let to = (from + by).min(end.max(from)).max(0.0);
+        let now = Instant::now();
+        match &mut self.goal {
+            Some(g) => (g.to, g.at) = (to, now),
+            None => {
+                self.m.cmd(&["seek", &format!("{to:.2}"), "absolute+exact"]).ok();
+                self.goal = Some(Goal { to, at: now, sent: to, sent_at: now, exact: true });
+            }
+        }
+        self.now.time = to;
         self.show_osc(true);
+    }
+    fn reach_goal(&mut self) {
+        let Some(g) = &mut self.goal else { return };
+        let (moved, over) = (g.to != g.sent, g.at.elapsed() > Duration::from_millis(220));
+        if over {
+            if moved || !g.exact {
+                self.m.cmd(&["seek", &format!("{:.2}", g.to), "absolute+exact"]).ok();
+            }
+            self.goal = None;
+        } else if moved && g.sent_at.elapsed() > Duration::from_millis(150) {
+            self.m.cmd(&["seek", &format!("{:.2}", g.to), "absolute+keyframes"]).ok();
+            (g.sent, g.sent_at, g.exact) = (g.to, Instant::now(), false);
+        }
     }
     /// One notch of the wheel: five seconds.
     fn nudge(&mut self, d: f64) {
-        // Notches come in bursts; only the first of one is worth an exact, slower seek.
-        let burst = self.seeks.0.elapsed() < Duration::from_millis(250);
-        self.seeks = (Instant::now(), 0);
-        self.m.cmd(&["seek", &(5.0 * d).to_string(), if burst { "relative+keyframes" } else { "relative+exact" }]).ok();
-        self.show_osc(true);
+        self.go_by(5.0 * d);
     }
     fn volume_to_mouse(&mut self) {
         if let Some(r) = self.hits.iter().find(|h| h.1 == Hit::Vol).map(|h| h.0) {
@@ -1564,6 +1696,14 @@ impl App {
             "MENU" | "TAB" => "o",
             k => k,
         };
+        // A held key must not race through a folder.
+        if state == 'r'
+            && self.playing
+            && matches!(key, "n" | "h" | "NEXT" | "PREV" | "PGUP" | "PGDWN" | "MBTN_FORWARD" | "ESC" | "STOP")
+            && self.panel.is_none()
+        {
+            return;
+        }
         // Keys that mean the same everywhere.
         match key {
             "q" | "Ctrl+q" | "Ctrl+w" => {
@@ -1634,7 +1774,14 @@ impl App {
             return;
         }
         let hit = self.hit();
-        if self.share {
+        self.top = None;
+        // The second half of a double click must not hit what the first half brought up.
+        if self.panel.as_ref().is_some_and(|p| p.at.elapsed() < Duration::from_millis(300)) && matches!(hit, Some(Hit::Row(_))) {
+            return;
+        }
+        if let Some(Hit::Top(t)) = hit {
+            self.push_top(t);
+        } else if self.share {
             self.share = false;
         } else if self.panel.is_some() {
             match hit {
@@ -1646,7 +1793,15 @@ impl App {
                     }
                     self.act_row(if self.rows().get(i).is_some_and(|r| r.step) { dir } else { 0 });
                 }
-                _ => self.close_panel(),
+                // Beside the menu means "away with it"; on the menu, between its rows, means nothing.
+                _ if self.playing && self.mouse.0 < self.view().0 - self.panel_width() => {
+                    for _ in 0..5 {
+                        if self.panel.is_some() {
+                            self.close_panel();
+                        }
+                    }
+                }
+                _ => {}
             }
         } else {
             match hit {
@@ -1672,12 +1827,34 @@ impl App {
     }
 
     fn browse_key(&mut self, key: &str) {
+        if key == "WHEEL_UP" || key == "WHEEL_DOWN" {
+            let (w, h) = self.content();
+            if let Some(p) = self.pages.last_mut() {
+                let l = p.layout(w);
+                p.wheel(if key == "WHEEL_UP" { -140.0 } else { 140.0 }, &l, h);
+            }
+            return;
+        }
         let key = match key {
-            "WHEEL_UP" => "UP",
-            "WHEEL_DOWN" => "DOWN",
             "MBTN_RIGHT" => "ESC",
             k => k,
         };
+        if let Some(i) = self.top {
+            let b = self.top_buttons();
+            match key {
+                "LEFT" => self.top = Some(i.saturating_sub(1)),
+                "RIGHT" => self.top = Some((i + 1).min(b.len().saturating_sub(1))),
+                "DOWN" | "ESC" => self.top = None,
+                "ENTER" | "SPACE" => {
+                    self.top = None;
+                    if let Some(t) = b.get(i) {
+                        self.push_top(*t);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         match key {
             "ENTER" | "SPACE" => self.activate(),
             "PLAYPAUSE" | "PLAY" | "p" => {
@@ -1696,7 +1873,7 @@ impl App {
                     self.m.cmd(&["quit"]).ok();
                 }
             }
-            "o" => self.panel = Some(Panel { kind: PanelKind::Settings, focus: 0 }),
+            "o" => self.panel = Panel::new(PanelKind::Settings, 0),
             "PGUP" | "PGDWN" => {
                 for _ in 0..3 {
                     self.browse_key(if key == "PGUP" { "UP" } else { "DOWN" })
@@ -1706,11 +1883,52 @@ impl App {
                 let (w, h) = self.content();
                 if let Some(p) = self.pages.last_mut() {
                     let l = p.layout(w);
-                    p.go(key, &l);
+                    let moved = p.go(key, &l);
                     p.follow(&l, h);
+                    if key == "UP" && !moved {
+                        self.top = Some(0);
+                    }
                 }
             }
         }
+    }
+    /// Full screen has no title bar, so JFP brings its own buttons. A window has Windows' own.
+    fn top_buttons(&self) -> Vec<Top> {
+        let mut v = Vec::new();
+        if !self.playing && self.panel.is_none() && !self.share {
+            if matches!(self.upd, Upd::Found(_) | Upd::Ready(..)) {
+                v.push(Top::Update);
+            }
+            v.push(Top::Settings);
+        }
+        if self.now.full {
+            v.push(Top::Minimise);
+            if !self.playing {
+                v.push(Top::Window);
+            }
+            v.push(Top::Close);
+        }
+        v
+    }
+    fn push_top(&mut self, t: Top) {
+        match t {
+            Top::Back if self.share => self.share = false,
+            Top::Back if self.panel.is_some() => self.close_panel(),
+            Top::Back if self.playing => self.leave(),
+            Top::Back => self.browse_key("ESC"),
+            Top::Update => self.do_update(),
+            Top::Settings => self.panel = Panel::new(PanelKind::Settings, 0),
+            Top::Minimise => {
+                self.m.set("window-minimized", "yes");
+            }
+            Top::Window => {
+                self.m.set("fullscreen", "no");
+            }
+            Top::Close => {
+                self.m.cmd(&["quit"]).ok();
+            }
+        }
+        self.dirty = true;
     }
     fn activate(&mut self) {
         if let Some(a) = self.pages.last().and_then(|p| p.cards.get(p.focus)).map(|c| c.act.clone()) {
@@ -1736,20 +1954,17 @@ impl App {
                 self.external = false;
                 self.play(files.into_iter().map(Source::File).collect(), at);
             }
-            Act::Settings => self.panel = Some(Panel { kind: PanelKind::Settings, focus: 0 }),
-            Act::Share => self.share = true,
-            Act::Update => self.do_update(),
         }
     }
 
     fn buttons(&self) -> Vec<Btn> {
         let image = self.now.kind == Some(Kind::Image);
         let mut b = if image {
-            vec![Btn::Prev, Btn::Play, Btn::Next]
+            vec![Btn::Prev, Btn::Play, Btn::Stop, Btn::Next]
         } else {
-            vec![Btn::Prev, Btn::Back10, Btn::Play, Btn::Fwd10, Btn::Next, Btn::Vol]
+            vec![Btn::Prev, Btn::Back10, Btn::Play, Btn::Stop, Btn::Fwd10, Btn::Next, Btn::Vol]
         };
-        if self.view().0 < 1340.0 {
+        if self.view().0 < 1640.0 {
             b.retain(|b| !matches!(b, Btn::Back10 | Btn::Fwd10));
         }
         if self.q.items.len() > 1 && !image {
@@ -1769,6 +1984,7 @@ impl App {
         match self.buttons().get(i) {
             Some(Btn::Prev) => self.jump(-1),
             Some(Btn::Play) => self.pause(),
+            Some(Btn::Stop) => self.stop_all(),
             Some(Btn::Next) => self.jump(1),
             Some(Btn::Back10) => self.seek(-1.0),
             Some(Btn::Vol) => {
@@ -1836,7 +2052,12 @@ impl App {
                 self.focus = Focus::Bar;
                 self.show_osc(!hide);
             }
-            "ESC" | "STOP" => self.leave(),
+            "WHEEL_UP" | "WHEEL_DOWN" | "PGUP" | "PGDWN" if self.menu_closed.elapsed() < Duration::from_millis(700) => {
+                // Still scrolling the menu that just closed.
+                self.menu_closed = Instant::now();
+            }
+            "ESC" => self.leave(),
+            "STOP" => self.stop_all(),
             "FORWARD" | "l" => self.seek(1.0),
             "REWIND" | "j" => self.seek(-1.0),
             "i" => self.open_about(),
@@ -1943,10 +2164,10 @@ const FITS: [(&str, &str, &str); 3] = [("Fit", "0", "yes"), ("Fill", "1", "yes")
 
 impl App {
     fn open_panel(&mut self, kind: PanelKind) {
-        self.panel = Some(Panel { kind, focus: 0 });
+        self.panel = Panel::new(kind, 0);
         // Start on the active choice.
         let at = self.rows().iter().position(|r| r.on).unwrap_or(0);
-        self.panel = Some(Panel { kind, focus: at });
+        self.panel = Panel::new(kind, at);
         self.show_osc(true);
     }
     fn close_panel(&mut self) {
@@ -1960,10 +2181,14 @@ impl App {
             None => None,
         };
         if let Some((kind, row)) = parent {
-            self.panel = Some(Panel { kind, focus: 0 });
+            self.panel = Panel::new(kind, 0);
             let at = self.rows().iter().position(|r| r.id == row).unwrap_or(0);
-            self.panel = Some(Panel { kind, focus: at });
+            self.panel = Panel::new(kind, at);
             return;
+        }
+        self.menu_closed = Instant::now();
+        if from == Some(PanelKind::Ask) {
+            self.m.set("pause", "no");
         }
         if self.playing {
             self.show_osc(true);
@@ -1975,8 +2200,25 @@ impl App {
         let n = self.rows().len();
         let Some(p) = &mut self.panel else { return };
         match key {
-            "UP" | "WHEEL_UP" => p.focus = p.focus.saturating_sub(1),
-            "DOWN" | "WHEEL_DOWN" => p.focus = (p.focus + 1).min(n.saturating_sub(1)),
+            "WHEEL_UP" | "WHEEL_DOWN" => {
+                p.scroll += if key == "WHEEL_UP" { -132.0 } else { 132.0 };
+                return;
+            }
+            // Past the first or last row the text itself moves.
+            "UP" if p.focus == 0 || n == 0 => p.scroll -= 132.0,
+            "DOWN" if p.focus + 1 >= n => p.scroll += 132.0,
+            "PGUP" | "PGDWN" if n == 0 => p.scroll += if key == "PGUP" { -500.0 } else { 500.0 },
+            "UP" | "DOWN" | "PGUP" | "PGDWN" | "HOME" | "END" => {
+                let to = match key {
+                    "UP" => p.focus - 1,
+                    "DOWN" => p.focus + 1,
+                    "PGUP" => p.focus.saturating_sub(8),
+                    "PGDWN" => p.focus + 8,
+                    "HOME" => 0,
+                    _ => n,
+                };
+                (p.focus, p.reveal) = (to.min(n.saturating_sub(1)), true);
+            }
             "LEFT" => self.act_row(-1),
             "RIGHT" => self.act_row(1),
             "ENTER" | "SPACE" => self.act_row(0),
@@ -2135,7 +2377,6 @@ impl App {
                     None => "Ask me",
                 };
                 step(RowId::AboutOnline, "Look up films and shows", info.into());
-                step(RowId::SubSize, "Subtitle size", format!("{:.0}%", pr.sub_scale * 100.0));
                 step(RowId::Photo, "Time per photo", format!("{} s", pr.photo_secs));
                 if platform::screens() > 1 {
                     step(RowId::Screen, "Show on", pr.screen.map_or("Main display".into(), |s| format!("Display {}", s + 1)));
@@ -2153,10 +2394,10 @@ impl App {
                     "",
                 );
                 if cfg!(windows) {
-                    push(RowId::Register, "Add to \"Open with\" in Windows".into(), "");
                     push(RowId::DefaultApp, "Make JFP the default player".into(), "");
                 }
                 push(RowId::HelpOpen, "All shortcuts".into(), "F1");
+                push(RowId::Share, "Share JFP".into(), "");
                 push(RowId::Info, format!("JFP {}", env!("CARGO_PKG_VERSION")), "Free software, GPL-3.0");
             }
             _ => {}
@@ -2203,10 +2444,7 @@ impl App {
                     self.look_online();
                 }
             }
-            RowId::Register => match platform::register() {
-                Ok(_) => self.say("Done. Right-click a file or folder to play it with JFP"),
-                Err(e) => self.say(e),
-            },
+            RowId::Share => (self.panel, self.share) = (None, true),
             RowId::DefaultApp => {
                 #[cfg(windows)]
                 {
@@ -2435,6 +2673,7 @@ impl App {
         } else {
             self.draw_page(&mut d, w, h, &mut slots);
         }
+        self.draw_top(&mut d, w);
         self.draw_toast(&mut d, w);
         self.draw_volume(&mut d, w);
         let out = std::mem::take(&mut d.out);
@@ -2442,6 +2681,79 @@ impl App {
         self.fonts = fonts;
         self.m.cmd(&["osd-overlay", "1", "ass-events", &out, &format!("{w:.0}"), &format!("{h:.0}"), "0", "no", "no"]).ok();
         self.place(slots);
+    }
+    /// Back on the left, the window's buttons on the right.
+    fn draw_top(&mut self, d: &mut Draw, w: f32) {
+        let menu = self.playing && self.panel.is_some();
+        if self.playing && !self.osc && !menu && self.now.kind != Some(Kind::Audio) {
+            return;
+        }
+        // On a picture the buttons need ground to stand on.
+        let ground = self.playing && !menu;
+        let mut put = |app: &mut App, t: Top, r: Rect, far: Rect, on: bool| {
+            let over = app.mouse_in && !app.pointer_hidden && far.has(app.mouse.0, app.mouse.1);
+            if on {
+                d.round(r, 12.0, draw::ACCENT, 1.0);
+            } else if over {
+                d.round(r, 12.0, draw::RAISED, 1.0);
+            } else if ground {
+                d.round(r, 12.0, draw::BG, 0.6);
+            }
+            let ink = if on { draw::BG } else { draw::HI };
+            let ic = match t {
+                Top::Back => icon::BACK,
+                Top::Update => icon::DOWN,
+                Top::Settings => icon::TUNE,
+                Top::Minimise => icon::MINIMISE,
+                Top::Window => icon::WINDOW,
+                Top::Close => icon::CLOSE,
+            };
+            if t == Top::Update {
+                let label = if matches!(app.upd, Upd::Ready(..)) { "Restart to update" } else { "Update" };
+                d.icon(ic, r.x + 30.0, r.cy(), 26.0, if on { ink } else { draw::ACCENT });
+                d.text(r.x + 54.0, r.cy(), 24.0, W::Semi, ink, Al::Left, label);
+            } else {
+                d.icon(ic, r.cx(), r.cy(), 28.0, ink);
+            }
+            app.hits.push((far, Hit::Top(t)));
+        };
+        let (y, size) = (TOP - 28.0, 56.0);
+        let b = self.top_buttons();
+        let mut x = w - 24.0;
+        for (i, t) in b.iter().enumerate().rev() {
+            let bw = if *t == Top::Update {
+                if matches!(self.upd, Upd::Ready(..)) {
+                    270.0
+                } else {
+                    150.0
+                }
+            } else {
+                size
+            };
+            x -= bw;
+            let r = Rect::new(x, y, bw, size);
+            // The last one reaches into the corner: throw the mouse there and click.
+            let far = if i + 1 == b.len() {
+                Rect::new(x - 4.0, 0.0, w - x + 4.0, y + size + 8.0)
+            } else {
+                Rect::new(x - 4.0, 0.0, bw + 8.0, y + size + 8.0)
+            };
+            put(self, *t, r, far, self.top == Some(i));
+            x -= 8.0;
+        }
+        if (self.playing && !menu) || self.share || (!self.playing && (self.panel.is_some() || self.pages.len() > 1)) {
+            let r = Rect::new(24.0, y, size, size);
+            put(self, Top::Back, r, Rect::new(0.0, 0.0, 88.0, y + size + 8.0), false);
+        }
+        if menu {
+            // Every menu has its way back in plain sight.
+            let left = w - self.panel_width();
+            put(self, Top::Back, Rect::new(left + 12.0, y, size, size), Rect::new(left, 0.0, 74.0, y + size + 8.0), false);
+        }
+    }
+    /// Width the corner buttons take, for titles that share their line.
+    fn top_width(&self) -> f32 {
+        self.top_buttons().len() as f32 * 64.0 + 24.0
     }
     /// How loud, large enough to read from the sofa. The controls show it themselves when they are open.
     fn draw_volume(&self, d: &mut Draw, w: f32) {
@@ -2469,7 +2781,8 @@ impl App {
             // Top right, clear of titles and subtitles.
             // An open menu keeps its title; the message stays on the film's side.
             let right = if self.playing && self.panel.is_some() { w - self.panel_width() - 24.0 } else { w - m };
-            let r = Rect::new((right - tw - 48.0).max(0.0), 40.0, tw + 48.0, 64.0);
+            let y = if self.playing && self.panel.is_some() { 40.0 } else { 104.0 };
+            let r = Rect::new((right - tw - 48.0).max(0.0), y, tw + 48.0, 64.0);
             d.round(r, 10.0, draw::RAISED, 1.0);
             d.text(r.x + 24.0, r.cy(), 28.0, W::Semi, draw::HI, Al::Left, &t);
             d.alpha = 1.0;
@@ -2481,7 +2794,9 @@ impl App {
         let (cw, ch) = self.content();
         let Some(mut page) = self.pages.pop() else { return };
         let l = page.layout(cw);
-        page.follow(&l, ch);
+        if !page.free {
+            page.follow(&l, ch);
+        }
         let head = self.header(page.dir.is_none());
         let hero = head > HEADER;
         if hero {
@@ -2489,14 +2804,15 @@ impl App {
         }
 
         let time = jiff::ZonedDateTime::now().strftime("%H:%M").to_string();
-        // Pictures sit above drawn text, so the clock stays out of the hero's corner.
-        let (x, al) = if hero { (m + 176.0, Al::Left) } else { (w - m, Al::Right) };
-        d.text(x, 72.0, 28.0, W::Reg, draw::MID, al, &time);
+        let edge = w
+            - self.top_width()
+            - if matches!(self.upd, Upd::Ready(..)) { 214.0 } else { 94.0 * matches!(self.upd, Upd::Found(_)) as u8 as f32 };
+        d.text(edge - 20.0, TOP, 26.0, W::Reg, draw::MID, Al::Right, &time);
         if page.dir.is_none() {
-            self.draw_logo(d, m, 72.0);
+            self.draw_logo(d, m, TOP);
         } else {
-            let title = d.fonts.cut(&page.title, 44.0, W::Semi, cw - 160.0);
-            d.text(m, 72.0, 44.0, W::Semi, draw::HI, Al::Left, &title);
+            let title = d.fonts.cut(&page.title, 40.0, W::Semi, edge - m - 130.0);
+            d.text(m.max(104.0), TOP, 40.0, W::Semi, draw::HI, Al::Left, &title);
         }
 
         let clip = Rect::new(0.0, head - 8.0, w, h - head + 8.0);
@@ -2575,14 +2891,15 @@ impl App {
             d.text(m, 302.0, 30.0, W::Reg, draw::MID, Al::Left, "Drop a file, paste a link, or pick a place.");
             return;
         };
-        let (bw, bh) = ((w * 0.58 * s) as usize, ((head - 36.0) * s) as usize);
+        // Pictures sit above drawn text, so this one starts below the top bar.
+        let (bw, bh) = ((w * 0.58 * s) as usize, ((head - 36.0 - BAR) * s) as usize);
         if let Some(Some(img)) = self.pics.get(&pic) {
             let key = format!("hero|{}|{bw}x{bh}", pic.display());
             if !self.bitmaps.contains_key(&key) {
                 let b = backdrop(img, bw, bh);
                 self.bitmaps.insert(key.clone(), b);
             }
-            slots.push(Slot { key, x: (w * s) as i32 - bw as i32, y: 0, w: bw, h: bh, skip: 0 });
+            slots.push(Slot { key, x: (w * s) as i32 - bw as i32, y: (BAR * s) as i32, w: bw, h: bh, skip: 0 });
         }
         let known = self.home_info(&pic);
         // With a story to tell, everything moves up a little.
@@ -2756,7 +3073,7 @@ impl App {
         let (by, ty) = (h - 78.0, h - 150.0);
         let hover = self.mouse_in && self.hits_bar(w, ty, m).has(self.mouse.0, self.mouse.1) && !image && self.now.dur > 0.0;
         if !audio && !hover {
-            let t = d.fonts.cut(&self.now.title, 36.0, W::Semi, w - 2.0 * m);
+            let t = d.fonts.cut(&self.now.title, 36.0, W::Semi, w - 2.0 * m - if w < 1460.0 { 330.0 } else { 0.0 });
             d.text(m, ty - 52.0, 36.0, W::Semi, draw::HI, Al::Left, &t);
         }
         // Timeline
@@ -2805,11 +3122,20 @@ impl App {
         let left = btns.iter().position(|b| *b == Btn::Vol).or_else(|| btns.iter().position(|b| *b == Btn::Next)).map_or(3, |i| i + 1);
         let episodic = self.episodic();
         let volume = if self.now.mute { "Muted".to_string() } else { format!("Volume {:.0}", self.now.volume) };
+        // Less room, tighter steps; in a small window the time moves up beside the title.
+        let (tight, small) = (w < 1800.0, w < 1460.0);
+        let step = if small {
+            72.0
+        } else if tight {
+            76.0
+        } else {
+            84.0
+        };
         let (mut x, size) = (m + 20.0, 32.0);
         let mut vol_room = 0.0;
         for (i, b) in btns.iter().enumerate() {
             if i == left {
-                x = w - m - 20.0 - 84.0 * (btns.len() - left - 1) as f32;
+                x = w - m - 20.0 - step * (btns.len() - left - 1) as f32;
             }
             let on = self.focus == Focus::Btn(i) && self.osc;
             let r = Rect::new(x - 34.0, by - 34.0, 68.0, 68.0);
@@ -2820,6 +3146,7 @@ impl App {
                 Btn::Prev => (icon::PREV, "Previous"),
                 Btn::Play if self.now.pause => (icon::PLAY, "Play"),
                 Btn::Play => (icon::PAUSE, "Pause"),
+                Btn::Stop => (icon::STOP, "Stop"),
                 Btn::Next => (icon::NEXT, "Next"),
                 Btn::Back10 => (icon::BACK10, "Back 10 seconds"),
                 Btn::Fwd10 => (icon::FWD10, "Forward 10 seconds"),
@@ -2838,8 +3165,8 @@ impl App {
                 d.text(lx, by + 52.0, 20.0, W::Semi, draw::HI, Al::Center, label);
             }
             self.hits.push((r, Hit::Btn(i)));
-            if *b == Btn::Vol && w >= 1100.0 {
-                let v = Rect::new(x + 38.0, by - 5.0, 150.0, 10.0);
+            if *b == Btn::Vol {
+                let v = Rect::new(x + 34.0, by - 5.0, if small { 84.0 } else { 150.0 }, 10.0);
                 let k = if self.now.mute { 0.0 } else { (self.now.volume / 100.0).clamp(0.0, 1.0) as f32 };
                 let hot = on || self.vol_drag || v.grow(24.0).has(self.mouse.0, self.mouse.1);
                 d.round(v, 5.0, 0xFFFFFF, 0.28);
@@ -2854,13 +3181,13 @@ impl App {
                 self.hits.push((Rect::new(v.x - 10.0, by - 34.0, v.w + 20.0, 68.0), Hit::Vol));
                 vol_room = 176.0;
             }
-            x += 84.0;
+            x += step;
         }
         // Where you are
-        let tx = m + 84.0 * left as f32 + 8.0 + vol_room;
+        let tx = m + step * left as f32 + 8.0 + vol_room;
         let pos = if image || self.now.dur <= 0.0 { String::new() } else { format!("{} / {}", clock(self.now.time), clock(self.now.dur)) };
         let mut line = pos;
-        let right = w - m - 84.0 * (btns.len() - left) as f32;
+        let right = w - m - step * (btns.len() - left) as f32;
         if self.q.items.len() > 1 {
             let of = format!("{} of {}", self.q.at + 1, self.q.items.len());
             let both = if line.is_empty() { of } else { format!("{line}   {of}") };
@@ -2868,6 +3195,12 @@ impl App {
             if line.is_empty() || d.fonts.width(&both, 26.0, W::Reg) < right - tx - 30.0 {
                 line = both;
             }
+        }
+        if small && !image {
+            if !hover {
+                d.text(w - m, ty - 52.0, 26.0, W::Reg, draw::HI, Al::Right, &line);
+            }
+            return;
         }
         d.text(tx, by, 26.0, W::Reg, draw::HI, Al::Left, &d.fonts.cut(&line, 26.0, W::Reg, right - tx - 30.0));
         if !image && self.now.dur > 600.0 && right - tx > 720.0 {
@@ -2913,14 +3246,44 @@ impl App {
             PanelKind::Help => "Shortcuts",
             k => about_title.get_or_insert_with(|| self.about_title(k)).as_str(),
         };
-        let title = d.fonts.cut(title, if page { 44.0 } else { 36.0 }, W::Semi, iw - 40.0);
-        d.text(ix + if page { 0.0 } else { 20.0 }, 72.0, if page { 44.0 } else { 36.0 }, W::Semi, draw::HI, Al::Left, &title);
+        let size = if page { 40.0 } else { 36.0 };
+        let title = d.fonts.cut(title, size, W::Semi, iw - if page { 20.0 } else { 40.0 + self.top_width() });
+        d.text(if page { ix.max(104.0) } else { ix + 52.0 }, TOP, size, W::Semi, draw::HI, Al::Left, &title);
+        // Everything below the title scrolls as one.
         const RH: f32 = 66.0;
-        let top = self.about_words(d, p_kind, ix + 20.0, iw - 40.0, h);
-        let fit = (((h - top - 24.0) / RH) as usize).max(1);
-        let first = (focus + 2).saturating_sub(fit).min(rows.len().saturating_sub(fit));
-        for (i, r) in rows.iter().enumerate().skip(first).take(fit) {
-            let b = Rect::new(ix, top + (i - first) as f32 * RH, iw, RH - 6.0);
+        let (words, top) = self.about_words(p_kind, iw - 40.0);
+        let (from, to) = (100.0, h - 16.0);
+        let end = top + rows.len() as f32 * RH + if p_kind == PanelKind::Ask { 260.0 } else { 0.0 };
+        let most = (end - to).max(0.0);
+        let Some(p) = &mut self.panel else { return };
+        if std::mem::take(&mut p.reveal) && !rows.is_empty() {
+            let y = top + focus as f32 * RH;
+            if y + RH > to + p.scroll {
+                p.scroll = y + RH - to;
+            } else if y - RH < from + p.scroll {
+                p.scroll = if focus == 0 && top + RH <= to { 0.0 } else { y - RH - from };
+            }
+        }
+        p.scroll = p.scroll.clamp(0.0, most);
+        let scroll = p.scroll;
+        d.clip(Some(Rect::new(ix - 6.0, from, iw + 12.0, to - from)));
+        for (y, size, weight, ink, line) in &words {
+            let y = y - scroll;
+            if y > from - 30.0 && y < to + 30.0 {
+                d.text(ix + 20.0, y, *size, *weight, *ink, Al::Left, line);
+            }
+        }
+        if most > 0.0 {
+            let (room, all) = (to - from, to - from + most);
+            d.clip(None);
+            d.round(Rect::new(ix + iw + 9.0, from + scroll / all * room, 5.0, room * room / all), 2.5, draw::LINE, 1.0);
+            d.clip(Some(Rect::new(ix - 6.0, from, iw + 12.0, room)));
+        }
+        for (i, r) in rows.iter().enumerate() {
+            let b = Rect::new(ix, top + i as f32 * RH - scroll, iw, RH - 6.0);
+            if b.y + b.h < from || b.y > to {
+                continue;
+            }
             let on = i == focus;
             if on {
                 d.round(b, 10.0, draw::RAISED, 1.0);
@@ -2951,10 +3314,11 @@ impl App {
                 _ => d.text(lx, b.cy(), 26.0, W::Semi, ink, Al::Left, &label),
             }
             d.text(b.x + b.w - 20.0, b.cy(), 26.0, W::Reg, if on { draw::HI } else { draw::MID }, Al::Right, &val);
-            self.hits.push((b, Hit::Row(i)));
+            let y = b.y.max(from);
+            self.hits.push((Rect::new(b.x, y, b.w, (b.y + b.h).min(to) - y), Hit::Row(i)));
         }
         if p_kind == PanelKind::Ask {
-            let y = top + RH * rows.len() as f32 + 40.0;
+            let y = top + RH * rows.len() as f32 + 40.0 - scroll;
             let note = [
                 "Story, cast and tropes of what you watch,",
                 "and subtitles when a video has none for you.",
@@ -2967,6 +3331,7 @@ impl App {
                 d.text(ix + 20.0, y + 34.0 * i as f32, 22.0, W::Reg, draw::MID, Al::Left, line);
             }
         }
+        d.clip(None);
     }
 
     fn draw_share(&self, d: &mut Draw, w: f32, h: f32) {
@@ -2995,9 +3360,16 @@ impl App {
         d.text(w / 2.0, y + side + 166.0, 28.0, W::Reg, draw::MID, Al::Center, "Free and open source. No ads, no account.");
     }
 }
+/// Decode on the graphics card wherever that is known to be safe.
+const HWDEC: &str = "auto-safe";
 const HEADER: f32 = 132.0;
+/// Middle line of everything in the top bar.
+const TOP: f32 = 56.0;
 
-/// A large picture that melts into the background on its left and at its foot.
+/// Height of the top bar.
+const BAR: f32 = 92.0;
+
+/// A large picture that melts into the background on its left, at its head and at its foot.
 fn backdrop(img: &RgbImage, w: usize, h: usize) -> Vec<u8> {
     let k = (w as f32 / img.width() as f32).max(h as f32 / img.height() as f32);
     let (fw, fh) = ((img.width() as f32 * k).ceil() as u32, (img.height() as f32 * k).ceil() as u32);
@@ -3009,7 +3381,7 @@ fn backdrop(img: &RgbImage, w: usize, h: usize) -> Vec<u8> {
     };
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
-        let fy = ease((h - y) as f32 / (h as f32 * 0.5));
+        let fy = ease((h - y) as f32 / (h as f32 * 0.5)) * ease(y as f32 / (h as f32 * 0.22));
         for x in 0..w {
             let a = ease(x as f32 / (w as f32 * 0.6)) * fy * 0.95;
             let c = big.get_pixel(x as u32 + ox, y as u32 + oy).0;
@@ -3140,6 +3512,15 @@ impl Script {
                 let (x, y) = arg.split_once(' ').unwrap_or(("0", "0"));
                 let at = |v: &str, k: &str| ((v.parse().unwrap_or(0.0) * d[k].as_f64().unwrap_or(0.0)) as i64).to_string();
                 m.cmd(&["mouse", &at(x, "w"), &at(y, "h")]).ok();
+            }
+            // Say what a property is now, and how long ago the script's last step ran.
+            "show" => {
+                let line = format!("{arg} = {}", m.get(arg));
+                eprintln!("{line}");
+                crate::log(&format!("script: {line}"));
+            }
+            "do" => {
+                m.cmd(&arg.split(' ').collect::<Vec<_>>()).ok();
             }
             "at-volume" => out = Step::AtVolume(arg.parse().unwrap_or(0.5)),
             "shot" => {

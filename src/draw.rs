@@ -97,14 +97,15 @@ impl Fonts {
     pub fn wrap(&self, s: &str, size: f32, w: W, max: f32, lines: usize) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let mut line = String::new();
-        let mut words = s.split_whitespace().peekable();
-        while let Some(word) = words.next() {
+        for word in s.split_whitespace() {
             let longer = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
             if line.is_empty() || self.width(&longer, size, w) <= max {
                 line = longer;
             } else if out.len() + 1 >= lines {
-                let rest: Vec<&str> = std::iter::once(word).chain(words.by_ref()).collect();
-                line = self.cut(&format!("{line} {}", rest.join(" ")), size, w, max);
+                // The word that didn't fit is enough to end in an ellipsis.
+                line = self.cut(&format!("{longer} …"), size, w, max);
+                out.push(line);
+                return out;
             } else {
                 out.push(std::mem::replace(&mut line, word.to_string()));
             }
@@ -119,11 +120,18 @@ impl Fonts {
         if self.width(s, size, w) <= max {
             return s.to_string();
         }
-        let mut out: String = s.to_string();
-        while !out.is_empty() && self.width(&out, size, w) + size > max {
-            out.pop();
+        // One pass from the front. Trying ever shorter strings took seconds on a long story.
+        let f = if w == W::Reg { &self.reg } else { &self.semi };
+        let (map, metrics) = (f.charmap(), f.glyph_metrics(Size::unscaled(), LocationRef::default()));
+        let (mut used, mut end) = (size, 0);
+        for (i, c) in s.char_indices() {
+            used += map.map(c).and_then(|g| metrics.advance_width(g)).map_or(0.62, |a| a / 1000.0) * size;
+            if used > max {
+                break;
+            }
+            end = i + c.len_utf8();
         }
-        format!("{}…", out.trim_end())
+        format!("{}…", s[..end].trim_end())
     }
 }
 
@@ -278,6 +286,12 @@ pub mod icon {
     pub const PREV: &str = "m 20 4 l 20 20 l 9 12 m 4 4 l 7 4 l 7 20 l 4 20";
     pub const BACK10: &str = "m 12 5 l 12 12 l 21 5 l 21 19 l 12 12 l 12 19 l 3 12";
     pub const FWD10: &str = "m 3 5 l 12 12 l 12 5 l 21 12 l 12 19 l 12 12 l 3 19";
+    pub const STOP: &str = "m 5 5 l 19 5 l 19 19 l 5 19";
+    pub const CLOSE: &str =
+        "m 5 6.5 l 6.5 5 l 12 10.5 l 17.5 5 l 19 6.5 l 13.5 12 l 19 17.5 l 17.5 19 l 12 13.5 l 6.5 19 l 5 17.5 l 10.5 12";
+    pub const MINIMISE: &str = "m 5 11 l 19 11 l 19 13 l 5 13";
+    pub const WINDOW: &str = "m 5 5 l 19 5 l 19 19 l 5 19 m 7 7 l 7 17 l 17 17 l 17 7";
+    pub const BACK: &str = "m 11 4.5 l 12.5 6 l 7.5 11 l 20 11 l 20 13 l 7.5 13 l 12.5 18 l 11 19.5 l 3.5 12";
     pub const INFO: &str = "m 12 2 b 17.5 2 22 6.5 22 12 b 22 17.5 17.5 22 12 22 b 6.5 22 2 17.5 2 12 b 2 6.5 6.5 2 12 2 m 12 4 b 7.6 4 4 7.6 4 12 b 4 16.4 7.6 20 12 20 b 16.4 20 20 16.4 20 12 b 20 7.6 16.4 4 12 4 m 10.9 6.8 l 13.1 6.8 l 13.1 9 l 10.9 9 m 10.9 10.6 l 13.1 10.6 l 13.1 17.4 l 10.9 17.4";
     pub const LIST: &str = "m 3 4 l 21 4 l 21 7 l 3 7 m 3 10 l 21 10 l 21 13 l 3 13 m 3 16 l 12 16 l 12 19 l 3 19 m 15 15 l 21 18 l 15 21";
     pub const SUBS: &str = "m 2 4 l 22 4 l 22 20 l 2 20 m 5 14 l 5 16 l 13 16 l 13 14 m 15 14 l 15 16 l 19 16 l 19 14 m 5 10 l 5 12 l 9 12 l 9 10 m 11 10 l 11 12 l 19 12 l 19 10";
@@ -296,7 +310,6 @@ pub mod icon {
     pub const IMAGE: &str = "m 2 4 l 22 4 l 22 20 l 2 20 m 4 17 l 20 17 l 15 9 l 11 14 l 8 11 m 6 6 l 6 9 l 9 9 l 9 6";
     pub const DISK: &str = "m 2 7 l 22 7 l 22 17 l 2 17 m 16 11 l 16 13 l 19 13 l 19 11";
     pub const DOWN: &str = "m 10 3 l 14 3 l 14 10 l 19 10 l 12 17 l 5 10 l 10 10 m 4 19 l 20 19 l 20 21 l 4 21";
-    pub const QR: &str = "m 3 3 l 11 3 l 11 11 l 3 11 m 5 5 l 5 9 l 9 9 l 9 5 m 13 3 l 21 3 l 21 11 l 13 11 m 15 5 l 15 9 l 19 9 l 19 5 m 3 13 l 11 13 l 11 21 l 3 21 m 5 15 l 5 19 l 9 19 l 9 15 m 13 13 l 16 13 l 16 16 l 13 16 m 18 13 l 21 13 l 21 16 l 18 16 m 13 18 l 16 18 l 16 21 l 13 21 m 18 18 l 21 18 l 21 21 l 18 21";
     pub const CHECK: &str = "m 4 12 l 6 10 l 10 14 l 18 6 l 20 8 l 10 18";
 }
 
@@ -311,6 +324,11 @@ mod tests {
         assert!(all.len() > 3 && all.join(" ") == s && all.iter().all(|l| f.width(l, 20.0, W::Reg) <= 120.0));
         let two = f.wrap(s, 20.0, W::Reg, 120.0, 2);
         assert!(two.len() == 2 && two[1].ends_with('…') && f.width(&two[1], 20.0, W::Reg) <= 120.0);
+        let long = s.repeat(400);
+        let t = std::time::Instant::now();
+        assert_eq!(f.wrap(&long, 20.0, W::Reg, 400.0, 7).len(), 7);
+        f.cut(&long, 20.0, W::Reg, 400.0);
+        assert!(t.elapsed().as_millis() < 200, "a long story must not stop the player");
         assert!(f.wrap("", 20.0, W::Reg, 120.0, 3).is_empty());
         assert_eq!(f.wrap("Donaudampfschifffahrtsgesellschaft", 20.0, W::Reg, 60.0, 3).len(), 1);
     }
