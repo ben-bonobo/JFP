@@ -2,7 +2,7 @@
 
 ## On every change, by CI (Windows Server 2025, software graphics)
 
-Home screen · HEVC 10-bit with AC3 · H.264 with DTS · FLAC with cover · photos advancing · Hebrew subtitles in windows-1255 · subtitles by episode tag · next episode · broken file skipped · whole folder · portable mode · silent install, file types, Start menu, uninstall
+Home screen · HEVC 10-bit with AC3 · H.264 with DTS · FLAC with cover · photos advancing · every common codec present in the engine · wheel, volume bar and pointer · Hebrew subtitles in windows-1255 · subtitles by episode tag · next episode · broken file skipped · whole folder · portable mode · silent install, default player for free types, old defaults restored, Start menu, uninstall · after a release: the previous version updates itself
 
 ## By hand or not yet
 
@@ -18,3 +18,4 @@ CI has no TV, sound card, gamepad or graphics card. Help fill this in: [report a
 | Touch screen | Wanted |
 | 4K at 150% and 200% scaling | Wanted |
 | Files on a NAS | Wanted |
+| OpenSubtitles with a real key | Wanted. Tested against a stand-in server |

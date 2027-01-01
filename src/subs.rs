@@ -57,7 +57,7 @@ pub fn lang_name(code: &str) -> String {
     }
 }
 
-fn tokens(s: &str) -> Vec<String> {
+pub fn tokens(s: &str) -> Vec<String> {
     s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).map(String::from).collect()
 }
 /// Season and episode: S01E02, 1x02. Returns None when the name has neither.
@@ -89,7 +89,7 @@ pub fn is_quality_tag(w: &str) -> bool {
     QUALITY.contains(&w.to_lowercase().as_str())
 }
 /// The words before the year, episode or quality tag: what makes two names the same film.
-fn title(name: &str) -> Vec<String> {
+pub fn title(name: &str) -> Vec<String> {
     let t = tokens(name);
     let end = t.iter().enumerate().position(|(i, w)| {
         let year = i > 0 && w.len() == 4 && matches!(w.parse::<u32>(), Ok(1900..=2100));

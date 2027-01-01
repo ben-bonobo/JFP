@@ -6,7 +6,7 @@ Please report it privately: **[Report a vulnerability](https://github.com/ben-bo
 
 Include the file or steps that trigger it, and your JFP and Windows versions. You will get an answer within 7 days, and credit in the release notes if you want it. JFP is run by volunteers; there is no bounty.
 
-Only the latest release gets fixes. JFP offers updates by itself.
+Only the latest release gets fixes. JFP updates itself.
 
 ## What JFP defends against
 
@@ -17,6 +17,7 @@ Only the latest release gets fixes. JFP offers updates by itself.
 | A file name or tag injects styling into the interface | Every string is escaped; a test covers it | [`src/draw.rs`](src/draw.rs) |
 | A link uses a dangerous protocol (`file:`, `av:`, `memory:`) | Only http(s), rtsp(s), rtmp(s) and srt are accepted; a test covers it | [`src/media.rs`](src/media.rs) |
 | A fake update | HTTPS only, this repository's release path only, SHA-256 checked before the swap, the old version is kept if anything fails | [`src/update.rs`](src/update.rs) |
+| A downloaded subtitle hides something | Text formats only, 5 MB at most, no archives are unpacked, stored under JFP's own name, and the answer must come from OpenSubtitles over HTTPS | [`src/online.rs`](src/online.rs) |
 | A changed engine | Pinned by SHA-256 at build time, checked again each time it is loaded | [`build.rs`](build.rs), [`src/engine.rs`](src/engine.rs) |
 | A DLL planted in the Downloads folder | System libraries load from System32 only | [`src/main.rs`](src/main.rs) |
 | Another program talks to JFP | The local channel belongs to your user and can do one thing: open media | [`src/platform.rs`](src/platform.rs) |
@@ -27,6 +28,7 @@ Only the latest release gets fixes. JFP offers updates by itself.
 - **Decoders run inside the player.** They are large C programs that read untrusted data, and JFP does not isolate them in a sandbox yet. Thumbnails use the same decoders on files you only look at. If you handle hostile files for a living, use a virtual machine.
 - **Releases are not code-signed yet**, so Windows warns about them. The signed build record proves where a file came from, but Windows does not look at it.
 - **The update checksum comes from GitHub**, like the file. Someone who takes over the repository could publish a bad update. A separate signing key is [next on the roadmap](ROADMAP.md).
+- **The OpenSubtitles key in a release is not a secret.** It names the app, not a person, and everyone can read it in the exe. Your own account is never involved.
 - A program already running as you can change JFP's files. No app without admin rights can prevent that.
 
 ## Check a download

@@ -5,17 +5,35 @@ use skrifa::{
 };
 use std::fmt::Write;
 
-pub const BG: u32 = 0x0A0A0B;
-pub const SURFACE: u32 = 0x161619;
-pub const RAISED: u32 = 0x242429;
-pub const LINE: u32 = 0x3A3A42;
-pub const HI: u32 = 0xEDEDEF;
-pub const MID: u32 = 0xA8A8B1;
-/// Subtitle yellow: the one accent. It marks where you are and nothing else.
-pub const ACCENT: u32 = 0xFFD83D;
+pub const BG: u32 = 0x0D0916;
+pub const SURFACE: u32 = 0x191227;
+pub const RAISED: u32 = 0x2C2145;
+pub const LINE: u32 = 0x4A3B70;
+pub const HI: u32 = 0xF4F1FA;
+pub const MID: u32 = 0xB3A9C9;
+/// Yellow: where you are. The focused thing and nothing else.
+pub const ACCENT: u32 = 0xFFD93D;
+/// Purple: what is going on. Progress, the active choice, the mark of a place.
+pub const PURPLE: u32 = 0x8B5CF6;
+/// The deeper purple of the icon, for large shapes.
+pub const MARK: u32 = 0x6D3BEB;
 
 pub const REGULAR: &[u8] = include_bytes!("../assets/fonts/JFPSans-Regular.ttf");
 pub const SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/JFPSans-Semibold.ttf");
+/// Every bundled font. All have Latin and Hebrew, so a choice never turns someone's language into boxes.
+pub const BUNDLED: [(&str, &[u8]); 11] = [
+    ("JFPSans-Regular.ttf", REGULAR),
+    ("JFPSans-Semibold.ttf", SEMIBOLD),
+    ("Heebo.ttf", include_bytes!("../assets/fonts/Heebo.ttf")),
+    ("Assistant.ttf", include_bytes!("../assets/fonts/Assistant.ttf")),
+    ("VarelaRound.ttf", include_bytes!("../assets/fonts/VarelaRound.ttf")),
+    ("Fredoka.ttf", include_bytes!("../assets/fonts/Fredoka.ttf")),
+    ("MiriamLibre.ttf", include_bytes!("../assets/fonts/MiriamLibre.ttf")),
+    ("FrankRuhlLibre.ttf", include_bytes!("../assets/fonts/FrankRuhlLibre.ttf")),
+    ("SecularOne.ttf", include_bytes!("../assets/fonts/SecularOne.ttf")),
+    ("SuezOne.ttf", include_bytes!("../assets/fonts/SuezOne.ttf")),
+    ("AmaticSC.ttf", include_bytes!("../assets/fonts/AmaticSC.ttf")),
+];
 /// libass sizes text by ascent + descent; this turns an em size into that.
 const LINE_EM: f32 = 1.532;
 
@@ -53,6 +71,12 @@ pub enum Al {
 pub enum W {
     Reg,
     Semi,
+}
+
+/// The family name inside a font file.
+pub fn family(bytes: &[u8]) -> Option<String> {
+    let f = FontRef::new(bytes).ok()?;
+    f.localized_strings(skrifa::string::StringId::FAMILY_NAME).english_or_first().map(|s| s.to_string())
 }
 
 pub struct Fonts {
@@ -121,22 +145,26 @@ impl<'a> Draw<'a> {
         self.shape(color, 1.0, &p);
     }
     /// Dark fade rising from the bottom edge, so white controls read on any picture.
-    pub fn scrim(&mut self, w: f32, top: f32, bottom: f32) {
-        const N: usize = 32;
-        let step = (bottom - top) / N as f32;
-        for i in 0..N {
-            let t = (i as f32 + 0.5) / N as f32;
-            self.rect(Rect::new(0.0, (top + step * i as f32).floor(), w, step.ceil()), 0, 0.82 * t * t * (3.0 - 2.0 * t));
+    /// One blurred shape: bands of rising opacity leave visible lines between them.
+    pub fn scrim(&mut self, w: f32, h: f32) {
+        for (top, blur, a) in [(h - 130.0, 90.0, 0.62), (h - 40.0, 60.0, 0.45)] {
+            self.head(7, 0.0, 0.0, 0, a);
+            let _ =
+                writeln!(self.out, "\\blur{blur}\\fscx100\\fscy100\\p1}}{}", outline(Rect::new(-400.0, top, w + 800.0, 700.0), 0.0, true));
         }
     }
     pub fn text(&mut self, x: f32, cy: f32, size: f32, w: W, color: u32, al: Al, s: &str) {
+        self.text_in(if w == W::Reg { "JFP Sans" } else { "JFP Sans Semibold" }, x, cy, size, color, al, s);
+    }
+    /// Text in any installed or bundled font.
+    pub fn text_in(&mut self, name: &str, x: f32, cy: f32, size: f32, color: u32, al: Al, s: &str) {
         let an = match al {
             Al::Left => 4,
             Al::Center => 5,
             Al::Right => 6,
         };
         self.head(an, x, cy + size * 0.05, color, 1.0);
-        let name = if w == W::Reg { "JFP Sans" } else { "JFP Sans Semibold" };
+        let name = name.replace(['{', '}', '\\'], "");
         let _ = write!(self.out, "\\q2\\b0\\fn{name}\\fs{:.1}}}", size * LINE_EM);
         for c in s.chars() {
             match c {
@@ -222,11 +250,21 @@ fn outline(r: Rect, rad: f32, cw: bool) -> String {
 /// Filled icons on a 24 grid. Holes run counter-clockwise.
 pub mod icon {
     pub const PLAY: &str = "m 7 4 l 20 12 l 7 20";
+    /// The mark of JFP: a soft triangle.
+    pub const MARK: &str = "m 6 6.2 b 6 4 8 3 9.8 4.2 l 19.6 10.2 b 21.2 11.2 21.2 12.8 19.6 13.8 l 9.8 19.8 b 8 21 6 20 6 17.8";
     pub const PAUSE: &str = "m 6 4 l 10 4 l 10 20 l 6 20 m 14 4 l 18 4 l 18 20 l 14 20";
     pub const NEXT: &str = "m 4 4 l 15 12 l 4 20 m 17 4 l 20 4 l 20 20 l 17 20";
     pub const PREV: &str = "m 20 4 l 20 20 l 9 12 m 4 4 l 7 4 l 7 20 l 4 20";
+    pub const BACK10: &str = "m 12 5 l 12 12 l 21 5 l 21 19 l 12 12 l 12 19 l 3 12";
+    pub const FWD10: &str = "m 3 5 l 12 12 l 12 5 l 21 12 l 12 19 l 12 12 l 3 19";
+    pub const LIST: &str = "m 3 4 l 21 4 l 21 7 l 3 7 m 3 10 l 21 10 l 21 13 l 3 13 m 3 16 l 12 16 l 12 19 l 3 19 m 15 15 l 21 18 l 15 21";
     pub const SUBS: &str = "m 2 4 l 22 4 l 22 20 l 2 20 m 5 14 l 5 16 l 13 16 l 13 14 m 15 14 l 15 16 l 19 16 l 19 14 m 5 10 l 5 12 l 9 12 l 9 10 m 11 10 l 11 12 l 19 12 l 19 10";
-    pub const AUDIO: &str = "m 2 9 l 6 9 l 12 4 l 12 20 l 6 15 l 2 15 m 15 9 l 17 9 l 17 15 l 15 15 m 19 6 l 21 6 l 21 18 l 19 18";
+    /// Sound bars: which sound track.
+    pub const AUDIO: &str =
+        "m 3 9 l 6 9 l 6 15 l 3 15 m 8 5 l 11 5 l 11 19 l 8 19 m 13 8 l 16 8 l 16 16 l 13 16 m 18 3 l 21 3 l 21 21 l 18 21";
+    pub const MUTED: &str = "m 2 9 l 6 9 l 12 4 l 12 20 l 6 15 l 2 15 m 14 9 l 15.5 7.5 l 18 10 l 20.5 7.5 l 22 9 l 19.5 11.5 l 22 14 l 20.5 15.5 l 18 13 l 15.5 15.5 l 14 14 l 16.5 11.5";
+    /// Loudspeaker: how loud.
+    pub const VOLUME: &str = "m 2 9 l 6 9 l 12 4 l 12 20 l 6 15 l 2 15 m 15 9 l 17 9 l 17 15 l 15 15 m 19 6 l 21 6 l 21 18 l 19 18";
     pub const TUNE: &str = "m 3 6 l 13 6 l 13 4 l 16 4 l 16 6 l 21 6 l 21 8 l 16 8 l 16 10 l 13 10 l 13 8 l 3 8 m 3 16 l 8 16 l 8 14 l 11 14 l 11 16 l 21 16 l 21 18 l 11 18 l 11 20 l 8 20 l 8 18 l 3 18";
     pub const FULL: &str = "m 3 3 l 10 3 l 10 5 l 5 5 l 5 10 l 3 10 m 14 3 l 21 3 l 21 10 l 19 10 l 19 5 l 14 5 m 21 14 l 21 21 l 14 21 l 14 19 l 19 19 l 19 14 m 10 21 l 3 21 l 3 14 l 5 14 l 5 19 l 10 19";
     pub const FOLDER: &str = "m 2 5 l 9 5 l 11 7 l 22 7 l 22 19 l 2 19";
@@ -243,6 +281,16 @@ pub mod icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A sign the font lacks shows as an empty box on some computers.
+    #[test]
+    fn the_interface_font_has_every_sign_the_interface_uses() {
+        let f = Fonts::new();
+        for src in [include_str!("app.rs"), include_str!("browse.rs")] {
+            for c in src.chars().filter(|c| !c.is_control()) {
+                assert!(f.reg.charmap().map(c).is_some() && f.semi.charmap().map(c).is_some(), "no glyph for {c}");
+            }
+        }
+    }
     #[test]
     fn file_names_cannot_inject_styling() {
         let f = Fonts::new();
@@ -252,6 +300,14 @@ mod tests {
         let body = d.out.split_once('}').unwrap().1;
         assert!(!body.replace("\\{", "").contains('{'));
         assert!(!body.contains("\\N") && !body.contains("\\f"));
+    }
+    #[test]
+    fn every_bundled_font_speaks_hebrew_and_has_a_name() {
+        for (file, bytes) in BUNDLED {
+            let f = FontRef::new(bytes).expect(file);
+            assert!("אבגדהוזחטיךכלםמןנסעףפץצקרשתAZaz09?!,.".chars().all(|c| f.charmap().map(c).is_some()), "{file}");
+            assert!(family(bytes).is_some_and(|n| !n.is_empty()), "{file}");
+        }
     }
     #[test]
     fn cutting_fits() {

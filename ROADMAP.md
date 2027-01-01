@@ -4,7 +4,7 @@ What JFP should become, in order. The test for every item: **does it make "open 
 
 Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not promised; the order is.
 
-## 0.1: It plays (this release)
+## 0.1: It plays (done)
 
 - [x] Everything-plays engine, full screen, hardware decoding
 - [x] Automatic next episode, slideshow, gapless albums
@@ -13,7 +13,18 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 - [x] Resume, continue watching, watched marks
 - [x] One-file portable player, installer, in-app update, share code
 
-## 0.2: Trust and first impressions
+## 0.2: Feels like streaming (this release)
+
+- [x] Skip intro and recap, next episode at the credits, episode list
+- [x] Next season, and the next episode of a link
+- [x] Download missing subtitles, off until you say yes
+- [x] Subtitle fonts, styles, colours and positions, remembered
+- [x] Updates itself
+- [x] Becomes the default player, and gives the old one back
+- [x] Volume bar, scroll to seek, list of shortcuts
+- [x] Hint on first run
+
+## 0.3: Trust
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -22,9 +33,8 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | winget and Scoop packages | `winget install JFP` | S | Both install the latest release, and releases update them by themselves |
 | Hardware test round | HDR TVs, gamepads, remotes and two-screen setups are only checked on few machines | M | [docs/TESTING.md](docs/TESTING.md) has a filled-in table |
 | Crash reports you can read | Today there is only a log | S | After a crash JFP offers to open a pre-filled issue. Nothing is sent by itself |
-| First-run hint | New users don't know about `↓` | S | One line, once |
 
-## 0.3: The best TV player
+## 0.4: The best TV player
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -32,21 +42,19 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Automatic HDR switch | Nobody should open Windows settings to watch a film | M | HDR goes on for HDR files and off afterwards |
 | Surround passthrough | Dolby and DTS to the receiver | M | One switch, with a fallback when the receiver refuses |
 | Night sound | Loud explosions, quiet voices | S | One switch in the sound menu |
-| Skip intro | Chapters often mark it | S | One button when a chapter is named intro, recap or credits |
 | Sleep timer | It is a bedroom feature | S | End of this episode, 30, 60, 90 minutes |
 | Kids' lock | Small hands on the remote | S | Hold OK for three seconds to turn it off |
 
-## 0.4: Subtitles nobody else gets right
+## 0.5: Subtitles nobody else gets right
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
-| Download missing subtitles | The most requested feature of any player | L | One button, your own account, off until you turn it on |
+| Choose another downloaded subtitle | The first match is not always the best | S | A list with release names |
 | Automatic timing | Subtitles for another release drift | L | One button lines them up with the speech in the file |
 | Two languages at once | For learners | S | Second track on top |
-| Remembered style | Colour, box, position | S | Chosen in the menu, kept for all files |
 | Spoken subtitles | For people who can't read them | M | Uses the Windows voice, one switch |
 
-## 0.5: From the phone and the network
+## 0.6: From the phone and the network
 
 | Item | Why | Size | Done when |
 |---|---|---|---|
@@ -55,7 +63,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 | Network folders | NAS in the home screen | M | Windows shares show up under *Play from* and wake the NAS |
 | DLNA | TVs and older servers | M | Browse and play, never serve |
 
-## 0.6: Reach
+## 0.7: Reach
 
 | Item | Why | Size |
 |---|---|---|
@@ -76,7 +84,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more. Dates are not 
 
 ## Ideas that need a champion
 
-Picture-in-picture · music behind a slideshow · watch together · GIF and clip export · thumbnails on the timeline for the remote · posters for films (local files only)
+Picture-in-picture · music behind a slideshow · watch together · GIF and clip export · thumbnails on the timeline for the remote · posters for films (local files only) · intro detection without chapters
 
 ## Not planned
 

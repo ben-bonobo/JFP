@@ -20,6 +20,13 @@ impl Source {
             Source::Url(u) => u.clone(),
         }
     }
+    /// What to remember it by. Stream addresses lose their parameters, which often hold passwords.
+    pub fn key(&self) -> PathBuf {
+        match self {
+            Source::File(p) => p.clone(),
+            Source::Url(u) => PathBuf::from(decode(u.split(['?', '#']).next().unwrap_or(""))),
+        }
+    }
     pub fn path(&self) -> Option<&PathBuf> {
         if let Source::File(p) = self {
             Some(p)
@@ -27,6 +34,17 @@ impl Source {
             None
         }
     }
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub struct Queue {
@@ -84,6 +102,7 @@ impl Queue {
     }
     pub fn shuffle(&mut self, seed: u64) {
         let Some(now) = self.now().cloned() else { return };
+        let was = self.at;
         if let Some(s) = self.sorted.take() {
             self.items = s;
             self.at = self.items.iter().position(|i| *i == now).unwrap_or(0);
@@ -101,7 +120,9 @@ impl Queue {
             self.items.insert(0, now);
             self.at = 0;
         }
-        self.ids.clear();
+        // mpv still plays the current entry, now at its new place.
+        self.ids.retain(|_, i| *i == was);
+        self.ids.values_mut().for_each(|i| *i = self.at);
     }
 }
 
@@ -112,6 +133,14 @@ mod tests {
         let mut q = Queue::default();
         q.load((0..n).map(|i| Source::Url(i.to_string())).collect(), at);
         q
+    }
+    #[test]
+    fn stream_keys_hold_no_secrets() {
+        assert_eq!(
+            Source::Url("https://h.example/My%20Show/S01E02.mkv?token=abc#t=1".into()).key(),
+            PathBuf::from("https://h.example/My Show/S01E02.mkv")
+        );
+        assert_eq!(Source::Url("https://h.example/100%.mkv".into()).key(), PathBuf::from("https://h.example/100%.mkv"));
     }
     #[test]
     fn order_and_repeat() {
@@ -127,10 +156,14 @@ mod tests {
     fn shuffle_keeps_the_current_item_and_can_be_undone() {
         let mut x = q(50, 20);
         let (before, now) = (x.items.clone(), x.now().cloned());
+        x.remember(7, 20);
+        x.remember(8, 21);
         x.shuffle(12345);
+        assert_eq!((x.index_of(7), x.index_of(8)), (Some(0), None), "the playing entry is still known");
         assert_eq!((x.at, x.now().cloned(), x.items.len()), (0, now.clone(), 50));
         assert_ne!(x.items, before);
         x.shuffle(1);
         assert_eq!((x.items.clone(), x.at, x.now().cloned()), (before, 20, now));
+        assert_eq!(x.index_of(7), Some(20));
     }
 }

@@ -6,11 +6,13 @@ JFP has no account, no analytics, no advertising and no crash reporting. What yo
 
 | When | To | What is sent | Turn it off |
 |---|---|---|---|
-| Once a day at start | `api.github.com` | A request for the latest release. GitHub sees your IP address and the JFP version | Settings → *Look for updates daily* |
-| When you choose to update | `github.com` and its download servers | A request for the new file | Don't update |
+| At start | `api.github.com` | A request for the latest release. GitHub sees your IP address and the JFP version | Settings → *Update by itself* |
+| When there is a new version | `github.com` and its download servers | A request for the new file | The same switch |
+| When a video has no subtitles in your language, **after you said yes once** | `api.opensubtitles.com` and its download servers | The title, season and episode, or the year, a fingerprint of the file (from its size and 128 KB of it) and your languages | Settings → *Download missing subtitles* |
 | When you open a link | The address you opened | What any player sends to fetch a stream | Don't open it |
+| When that link is an episode | The same server | A question whether the next episode's address exists | Settings → *Play the next file* |
 
-Nothing else. Local files are never uploaded, looked up or identified.
+Nothing else. Files are never uploaded. JFP asks before it looks up the first subtitle, and "Never" means never.
 
 ## What JFP stores
 
@@ -18,9 +20,11 @@ In `%LOCALAPPDATA%\JFP`, or in `JFP-data` next to the exe:
 
 | File | Contents |
 |---|---|
-| `state.json` | Your settings, and for videos and long recordings: path, position, date |
+| `state.json` | Your settings, and for videos and long recordings: path, position, date. Links are kept without the part after `?`, where passwords hide |
 | `thumbs` | Small pictures of files you browsed |
+| `subs` | Downloaded subtitles |
+| `opensubtitles.key` | Your own key, if you added one |
 | `JFP.log` | Problems, with file names. Look through it before you attach it to an issue |
-| `engine`, `fonts` | Parts of the player |
+| `engine`, `fonts` | Parts of the player, and fonts you added |
 
 Delete the folder to forget everything. The uninstaller offers to do it.

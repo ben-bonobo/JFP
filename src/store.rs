@@ -13,9 +13,21 @@ pub struct Prefs {
     pub sub_langs: Vec<String>,
     pub audio_lang: String,
     pub sub_scale: f64,
+    /// The one-time hint about the help screen was shown.
+    pub hinted: bool,
+    pub sub_font: String,
+    /// Indexes into the lists in the subtitle menu.
+    pub sub_color: usize,
+    pub sub_look: usize,
+    pub sub_place: usize,
+    pub sub_align: usize,
     pub volume: f64,
     pub photo_secs: u32,
-    pub update_check: bool,
+    /// Look for a new version at each start and install it in the background.
+    #[serde(alias = "update_check")]
+    pub auto_update: bool,
+    /// Download missing subtitles. None: not asked yet.
+    pub sub_online: Option<bool>,
     pub last_check: i64,
     /// Display to open on, for a PC with a desk monitor and a TV.
     pub screen: Option<usize>,
@@ -29,9 +41,16 @@ impl Default for Prefs {
             sub_langs: crate::platform::languages(),
             audio_lang: String::new(),
             sub_scale: 1.0,
+            hinted: false,
+            sub_font: "JFP Sans Semibold".into(),
+            sub_color: 0,
+            sub_look: 0,
+            sub_place: 0,
+            sub_align: 0,
             volume: 100.0,
             photo_secs: 6,
-            update_check: true,
+            auto_update: true,
+            sub_online: None,
             last_check: 0,
             screen: None,
         }
@@ -96,28 +115,38 @@ impl Store {
         let done = dur > 0.0 && pos >= dur - (dur * 0.05).clamp(2.0, 300.0);
         self.items.insert(p.to_string_lossy().into_owned(), Item { pos: if done { 0.0 } else { pos }, dur, at: now, done, failed: false });
     }
+    /// Playback broke. A position stays: the file may be fine again once its disk is back.
     pub fn mark_failed(&mut self, p: &Path, now: i64) {
-        self.items.insert(p.to_string_lossy().into_owned(), Item { at: now, failed: true, ..Item::default() });
+        let i = self.items.entry(p.to_string_lossy().into_owned()).or_default();
+        (i.at, i.failed) = (now, true);
     }
     /// Where to start: nothing under 15 seconds, nothing that was finished.
     pub fn resume(&self, p: &Path) -> Option<f64> {
         self.get(p).filter(|i| !i.done && i.pos >= 15.0).map(|i| i.pos)
     }
-    /// Most recent entry per folder, newest first. A finished episode points at the next one.
+    /// The latest of each show, and of each folder of films, newest first. A finished episode points at the next one.
     pub fn continue_list(&self, max: usize) -> Vec<(PathBuf, Option<Item>)> {
-        let mut all: Vec<(&String, &Item)> = self.items.iter().collect();
+        let mut all: Vec<(&String, &Item)> = self.items.iter().filter(|(_, i)| !i.failed).collect();
         all.sort_by_key(|(_, i)| std::cmp::Reverse(i.at));
-        let (mut dirs, mut out) = (std::collections::HashSet::new(), Vec::new());
+        let (mut seen, mut out) = (std::collections::HashSet::new(), Vec::new());
         for (p, item) in all {
             let p = PathBuf::from(p);
-            if item.failed || crate::media::kind(&p) != Some(crate::media::Kind::Video) || !dirs.insert(p.parent().map(Path::to_path_buf)) {
+            let episode = crate::episodes::id(&p);
+            let group = match &episode {
+                Some(e) if !e.show.is_empty() => e.show.join(" "),
+                Some(_) => p.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+                // Films are each their own, also when they share a folder.
+                None => p.to_string_lossy().into_owned(),
+            };
+            if crate::media::kind(&p) != Some(crate::media::Kind::Video) || !seen.insert(group) {
                 continue;
             }
             if !item.done {
-                if item.pos >= 15.0 && p.exists() {
-                    out.push((p, Some(*item)));
+                // An episode someone only just opened is still the one to go on with.
+                if (item.pos >= 15.0 || episode.is_some()) && p.exists() {
+                    out.push((p, Some(*item).filter(|i| i.pos >= 15.0)));
                 }
-            } else if crate::subs::episode(&crate::paths::label(&p)).is_some() {
+            } else if episode.is_some() {
                 let (q, i) = crate::media::around(&p);
                 let next = q.iter().skip(i + 1).find(|n| !self.get(n).is_some_and(|x| x.failed));
                 if let Some(next) = next.filter(|n| !self.get(n).is_some_and(|x| x.done)) {
@@ -168,6 +197,32 @@ mod tests {
         s.mark(p, 960.0, 1000.0, 3);
         assert_eq!(s.resume(p), None);
         assert!(s.get(p).unwrap().done);
+    }
+    #[test]
+    fn a_film_that_breaks_keeps_its_place_but_is_not_offered() {
+        let d = tmp("broke");
+        let (mut s, p) = (Store::default(), d.join("Harbor.2021.mkv"));
+        std::fs::write(&p, "").unwrap();
+        s.mark(&p, 300.0, 1000.0, 1);
+        s.mark_failed(&p, 2);
+        assert!(s.continue_list(5).is_empty());
+        assert_eq!(s.resume(&p), Some(300.0));
+    }
+    #[test]
+    fn switched_off_updates_stay_off() {
+        let p: Prefs = serde_json::from_str(r#"{"update_check": false}"#).unwrap();
+        assert!(!p.auto_update);
+        assert!(Prefs::default().auto_update);
+    }
+    #[test]
+    fn films_in_one_folder_are_all_offered() {
+        let d = tmp("films");
+        let mut s = Store::default();
+        for (i, n) in ["Harbor.2021.mkv", "Dry.Season.2019.mkv"].iter().enumerate() {
+            std::fs::write(d.join(n), "").unwrap();
+            s.mark(&d.join(n), 300.0, 1000.0, i as i64);
+        }
+        assert_eq!(s.continue_list(5).len(), 2);
     }
     #[test]
     fn survives_a_restart_and_a_damaged_file() {

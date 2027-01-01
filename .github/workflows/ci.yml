@@ -46,6 +46,9 @@ jobs:
       - run: cargo test --locked
       - name: Build JFP.exe
         id: build
+        # The app's name badge at OpenSubtitles. Not a password: it ships in the exe. Empty in forks.
+        env:
+          OPENSUBTITLES_KEY: ${{ secrets.OPENSUBTITLES_KEY }}
         run: |
           cargo build --locked --release
           $exe = Get-ChildItem target -Recurse -Filter JFP.exe | Where-Object FullName -match 'release' | Sort-Object Length -Descending | Select-Object -First 1

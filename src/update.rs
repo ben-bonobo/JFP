@@ -41,9 +41,17 @@ fn parse(v: &Value) -> Option<Release> {
     ok.then_some(Release { version, url, sha256 })
 }
 
-fn agent() -> ureq::Agent {
+/// For a stream's own server, which may be plain http on the home network.
+pub fn stream_agent() -> ureq::Agent {
+    client(false)
+}
+/// For everything JFP asks by itself: HTTPS only.
+pub fn agent() -> ureq::Agent {
+    client(!(cfg!(debug_assertions) && std::env::var_os("JFP_TEST_SUBS_API").is_some()))
+}
+fn client(https_only: bool) -> ureq::Agent {
     ureq::Agent::config_builder()
-        .https_only(true)
+        .https_only(https_only)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(20)))
         .user_agent(concat!("JFP/", env!("CARGO_PKG_VERSION")))
