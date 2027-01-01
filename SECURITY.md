@@ -23,7 +23,7 @@ Only the latest release gets fixes. JFP updates itself.
 | A DLL planted in the Downloads folder | System libraries load from System32 only | [`src/main.rs`](src/main.rs) |
 | Another program talks to JFP | The local channel belongs to your user and can do one thing: open media | [`src/platform.rs`](src/platform.rs) |
 | A tampered build or dependency | Actions pinned to commits, minimal permissions, `cargo-deny`, CodeQL, signed build records | [`.github/workflows`](.github/workflows) |
-| A change that skips the checks | `main` takes only pull requests with green CI, can't be force-pushed or deleted | [`.github/rulesets/main.json`](.github/rulesets/main.json) |
+| A change that skips the checks | `main` takes only commits with green CI, can't be force-pushed or deleted | [`.github/rulesets/main.json`](.github/rulesets/main.json) |
 
 ## Limits, said plainly
 
@@ -37,7 +37,7 @@ Only the latest release gets fixes. JFP updates itself.
 
 Every release carries `JFP.exe.sig`: an Ed25519 signature of the line `JFP.exe <version> <sha256>`. The player checks it with the public key built into it, the same one as [`scripts/update-key.pub.pem`](scripts/update-key.pub.pem), before it downloads anything. CI checks it too before publishing.
 
-- The private key is the Actions secret `JFP_UPDATE_KEY`, in PEM form. It never exists anywhere else: [`scripts/owner-setup.ps1`](scripts/owner-setup.ps1) makes it, saves it as the secret and deletes its own copy. Without it, or when it doesn't match the public key, a release fails at *Sign the update* and nothing is published.
+- The private key is the Actions secret `JFP_UPDATE_KEY`, in PEM form. It never exists anywhere else: [`scripts/owner-setup.ps1`](scripts/owner-setup.ps1) makes it, saves it as the secret and deletes its own copy. On `main`, CI's *signing-key* job signs a test line with it each time, so a mismatch shows long before a release. Without it, or when it doesn't match the public key, a release fails at *Sign the update* and nothing is published.
 - The public key is built into the player from `scripts/update-key.pub.pem`; there is no second copy in the code. The player accepts a signature by any key in that file.
 - To replace the key: add the new public key to that file **below** the old one and release once, still signed with the old key. Every copy now trusts both. Then change the secret to the new key, and in the next release remove the old key from the file.
 
