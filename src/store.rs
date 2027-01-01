@@ -24,6 +24,7 @@ pub struct Prefs {
     pub volume: f64,
     pub photo_secs: u32,
     /// Look for a new version at each start and install it in the background.
+    #[serde(alias = "update_check")]
     pub auto_update: bool,
     /// Download missing subtitles. None: not asked yet.
     pub sub_online: Option<bool>,
@@ -114,8 +115,10 @@ impl Store {
         let done = dur > 0.0 && pos >= dur - (dur * 0.05).clamp(2.0, 300.0);
         self.items.insert(p.to_string_lossy().into_owned(), Item { pos: if done { 0.0 } else { pos }, dur, at: now, done, failed: false });
     }
+    /// Playback broke. A position stays: the file may be fine again once its disk is back.
     pub fn mark_failed(&mut self, p: &Path, now: i64) {
-        self.items.insert(p.to_string_lossy().into_owned(), Item { at: now, failed: true, ..Item::default() });
+        let i = self.items.entry(p.to_string_lossy().into_owned()).or_default();
+        (i.at, i.failed) = (now, true);
     }
     /// Where to start: nothing under 15 seconds, nothing that was finished.
     pub fn resume(&self, p: &Path) -> Option<f64> {
@@ -194,6 +197,22 @@ mod tests {
         s.mark(p, 960.0, 1000.0, 3);
         assert_eq!(s.resume(p), None);
         assert!(s.get(p).unwrap().done);
+    }
+    #[test]
+    fn a_film_that_breaks_keeps_its_place_but_is_not_offered() {
+        let d = tmp("broke");
+        let (mut s, p) = (Store::default(), d.join("Harbor.2021.mkv"));
+        std::fs::write(&p, "").unwrap();
+        s.mark(&p, 300.0, 1000.0, 1);
+        s.mark_failed(&p, 2);
+        assert!(s.continue_list(5).is_empty());
+        assert_eq!(s.resume(&p), Some(300.0));
+    }
+    #[test]
+    fn switched_off_updates_stay_off() {
+        let p: Prefs = serde_json::from_str(r#"{"update_check": false}"#).unwrap();
+        assert!(!p.auto_update);
+        assert!(Prefs::default().auto_update);
     }
     #[test]
     fn films_in_one_folder_are_all_offered() {

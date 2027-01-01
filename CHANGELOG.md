@@ -31,6 +31,11 @@ Feels like streaming, looks like JFP.
 - Installing makes JFP the player for its file types. Windows asks you to confirm types you already chose a player for. Removing JFP puts the old choices back
 - All shortcuts in one list: `F1`
 
+**Fixed**
+- A film that breaks halfway is no longer offered under *Continue watching*, and keeps its place
+- Changing shuffle during the last file no longer leaves an empty screen at its end
+- Every unfinished film is offered, not one per folder
+
 ## 0.1.1
 
 - "Continue" no longer offers an episode that could not be played

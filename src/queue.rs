@@ -102,6 +102,7 @@ impl Queue {
     }
     pub fn shuffle(&mut self, seed: u64) {
         let Some(now) = self.now().cloned() else { return };
+        let was = self.at;
         if let Some(s) = self.sorted.take() {
             self.items = s;
             self.at = self.items.iter().position(|i| *i == now).unwrap_or(0);
@@ -119,7 +120,9 @@ impl Queue {
             self.items.insert(0, now);
             self.at = 0;
         }
-        self.ids.clear();
+        // mpv still plays the current entry, now at its new place.
+        self.ids.retain(|_, i| *i == was);
+        self.ids.values_mut().for_each(|i| *i = self.at);
     }
 }
 
@@ -153,10 +156,14 @@ mod tests {
     fn shuffle_keeps_the_current_item_and_can_be_undone() {
         let mut x = q(50, 20);
         let (before, now) = (x.items.clone(), x.now().cloned());
+        x.remember(7, 20);
+        x.remember(8, 21);
         x.shuffle(12345);
+        assert_eq!((x.index_of(7), x.index_of(8)), (Some(0), None), "the playing entry is still known");
         assert_eq!((x.at, x.now().cloned(), x.items.len()), (0, now.clone(), 50));
         assert_ne!(x.items, before);
         x.shuffle(1);
         assert_eq!((x.items.clone(), x.at, x.now().cloned()), (before, 20, now));
+        assert_eq!(x.index_of(7), Some(20));
     }
 }

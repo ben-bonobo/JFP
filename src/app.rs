@@ -1013,9 +1013,12 @@ impl App {
                 self.errors += 1;
                 let name = s.path().map(|p| paths::label(p)).unwrap_or_else(|| s.arg());
                 crate::log(&format!("could not play {name}"));
+                self.remember();
                 if let Some(p) = s.path() {
                     self.store.mark_failed(p, unix());
                 }
+                // Leaving must not record it as watched up to here.
+                self.now.time = 0.0;
                 self.say(format!("Can't play {name}"));
                 // All decoders are built in, so a newer JFP is the only thing that could help.
                 if self.store.prefs.auto_update && matches!(self.upd, Upd::Idle) && unix() - self.store.prefs.last_check > 3600 {
@@ -2168,7 +2171,11 @@ impl App {
             }
             RowId::Info | RowId::Key => {}
             RowId::HelpOpen => self.open_panel(PanelKind::Help),
-            RowId::Font(_) | RowId::Look(_) => self.close_panel(),
+            RowId::Font(_) | RowId::Look(_) => {
+                // A click lands here without passing over the row first.
+                self.preview();
+                self.close_panel();
+            }
             RowId::SubFont if dir == 0 => self.open_panel(PanelKind::Fonts),
             RowId::SubLook if dir == 0 => self.open_panel(PanelKind::Looks),
             id => self.adjust(id, if dir == 0 { 1 } else { dir }),
