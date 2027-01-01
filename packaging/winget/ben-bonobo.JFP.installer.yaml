@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+PackageIdentifier: ben-bonobo.JFP
+PackageVersion: 0.2.0
+InstallerType: inno
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: 2027-01-01
+AppsAndFeaturesEntries:
+  - DisplayName: JFP
+    ProductCode: JFP_is1
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/ben-bonobo/JFP/releases/download/v0.2.0/JFP-Setup.exe
+    InstallerSha256: 1CD70FE49F72E84F1A39571F8D0BA90C6B103CA76B8E73801E1BDF5941681CC5
+    ProductCode: JFP_is1
+ManifestType: installer
+ManifestVersion: 1.9.0

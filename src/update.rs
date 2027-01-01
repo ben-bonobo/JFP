@@ -1,4 +1,6 @@
-//! In-app update from GitHub Releases: HTTPS only, this repository only, SHA-256 checked before anything is replaced.
+//! In-app update from GitHub Releases: HTTPS only, this repository only, signed by JFP's own key,
+//! and SHA-256 checked before anything is replaced.
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -9,6 +11,10 @@ pub const PAGE: &str = "https://github.com/ben-bonobo/JFP/releases/latest";
 const API: &str = "https://api.github.com/repos/ben-bonobo/JFP/releases/latest";
 const DOWNLOADS: &str = "https://github.com/ben-bonobo/JFP/releases/download/";
 const ASSET: &str = "JFP.exe";
+const SIG: &str = "JFP.exe.sig";
+// The public halves of the keys that sign releases, taken from `scripts/update-key.pub.pem` at build time.
+// The private half exists only as the repository's `JFP_UPDATE_KEY` Actions secret.
+include!(concat!(env!("OUT_DIR"), "/update_keys.rs"));
 const MAX_SIZE: u64 = 400 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -16,6 +22,7 @@ pub struct Release {
     pub version: String,
     url: String,
     sha256: String,
+    sig_url: String,
 }
 
 pub fn hex(b: &[u8]) -> String {
@@ -30,15 +37,34 @@ pub fn newer(candidate: &str, current: &str) -> bool {
     matches!((parts(candidate), parts(current)), (Some(a), Some(b)) if a > b)
 }
 
-/// Accept a release only when it has our asset, on our download path, with a checksum.
+/// Accept a release only when it has our asset and its signature, on our download path, with a checksum.
 fn parse(v: &Value) -> Option<Release> {
     let version = v["tag_name"].as_str()?.trim_start_matches('v').to_string();
     parts(&version)?;
-    let a = v["assets"].as_array()?.iter().find(|a| a["name"] == ASSET)?;
-    let url = a["browser_download_url"].as_str()?.to_string();
+    let assets = v["assets"].as_array()?;
+    let url_of = |name: &str| assets.iter().find(|a| a["name"] == name)?["browser_download_url"].as_str().map(String::from);
+    let a = assets.iter().find(|a| a["name"] == ASSET)?;
+    let (url, sig_url) = (url_of(ASSET)?, url_of(SIG)?);
     let sha256 = a["digest"].as_str()?.strip_prefix("sha256:")?.to_lowercase();
-    let ok = url == format!("{DOWNLOADS}v{version}/{ASSET}") && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit());
-    ok.then_some(Release { version, url, sha256 })
+    let ok = url == format!("{DOWNLOADS}v{version}/{ASSET}")
+        && sig_url == format!("{DOWNLOADS}v{version}/{SIG}")
+        && sha256.len() == 64
+        && sha256.bytes().all(|b| b.is_ascii_hexdigit());
+    ok.then_some(Release { version, url, sha256, sig_url })
+}
+
+/// What the release key signs: the file, its version and its SHA-256. A signed old file can't pass as a newer version.
+fn signed_text(version: &str, sha256: &str) -> String {
+    format!("{ASSET} {version} {sha256}\n")
+}
+/// True when `sig` (hex, as in `JFP.exe.sig`) is one of `keys`' signature of this version and checksum.
+fn verify(keys: &[[u8; 32]], version: &str, sha256: &str, sig: &str) -> bool {
+    let sig = sig.trim();
+    let bytes: Option<Vec<u8>> =
+        (sig.len() == 128).then(|| (0..64).map(|i| u8::from_str_radix(sig.get(i * 2..i * 2 + 2)?, 16).ok()).collect()).flatten();
+    let Some(Ok(sig)) = bytes.map(|b| Signature::from_slice(&b)) else { return false };
+    let text = signed_text(version, sha256);
+    keys.iter().filter_map(|k| VerifyingKey::from_bytes(k).ok()).any(|k| k.verify_strict(text.as_bytes(), &sig).is_ok())
 }
 
 /// For a stream's own server, which may be plain http on the home network.
@@ -60,7 +86,7 @@ fn client(https_only: bool) -> ureq::Agent {
         .into()
 }
 
-/// The latest release if it is newer than this build.
+/// The latest release if it is newer than this build and signed by JFP's key.
 pub fn check() -> Result<Option<Release>, String> {
     let v: Value = agent()
         .get(API)
@@ -68,7 +94,16 @@ pub fn check() -> Result<Option<Release>, String> {
         .call()
         .and_then(|mut r| r.body_mut().read_json())
         .map_err(|e| e.to_string())?;
-    Ok(parse(&v).filter(|r| newer(&r.version, env!("CARGO_PKG_VERSION"))))
+    let Some(r) = parse(&v).filter(|r| newer(&r.version, env!("CARGO_PKG_VERSION"))) else { return Ok(None) };
+    let sig = agent()
+        .get(&r.sig_url)
+        .call()
+        .and_then(|mut resp| resp.body_mut().with_config().limit(1024).read_to_string())
+        .map_err(|e| e.to_string())?;
+    if !verify(SIGNING_KEYS, &r.version, &r.sha256, &sig) {
+        return Err(format!("version {} is not signed by JFP's release key, so it was not installed", r.version));
+    }
+    Ok(Some(r))
 }
 
 /// Download next to the running exe, verify, swap. The old exe stays as JFP.old.exe until the next start.
@@ -127,7 +162,11 @@ mod tests {
     use super::*;
     use serde_json::json;
     fn rel(tag: &str, url: &str, digest: &str) -> Value {
-        json!({"tag_name": tag, "assets": [{"name": "JFP.exe", "browser_download_url": url, "digest": digest}]})
+        let sig = format!("{DOWNLOADS}{tag}/JFP.exe.sig");
+        json!({"tag_name": tag, "assets": [
+            {"name": "JFP.exe", "browser_download_url": url, "digest": digest},
+            {"name": "JFP.exe.sig", "browser_download_url": sig},
+        ]})
     }
     #[test]
     fn versions() {
@@ -146,6 +185,35 @@ mod tests {
         assert!(parse(&rel("v1.2.3", &good, "")).is_none(), "no checksum, no update");
         assert!(parse(&rel("v1.2.3", &good, "sha256:zz")).is_none());
         assert!(parse(&json!({"message": "Not Found"})).is_none());
+        let mut unsigned = rel("v1.2.3", &good, &sha);
+        unsigned["assets"].as_array_mut().unwrap().pop();
+        assert!(parse(&unsigned).is_none(), "no signature, no update");
+        let mut elsewhere = rel("v1.2.3", &good, &sha);
+        elsewhere["assets"][1]["browser_download_url"] = json!("https://evil.example/JFP.exe.sig");
+        assert!(parse(&elsewhere).is_none());
+    }
+    #[test]
+    fn only_a_signature_by_our_key_for_this_version_and_file_passes() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let public = [key.verifying_key().to_bytes()];
+        let during_a_change = [SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes(), public[0]];
+        let sha = "ab".repeat(32);
+        let sign = |text: &str| hex(&key.sign(text.as_bytes()).to_bytes());
+        let good = sign(&signed_text("1.2.3", &sha));
+        assert!(verify(&public, "1.2.3", &sha, &good));
+        assert!(verify(&public, "1.2.3", &sha, &format!("{good}\n")), "a trailing newline is fine");
+        assert!(!verify(&public, "9.9.9", &sha, &good), "an old signed file can't pass as a newer version");
+        assert!(!verify(&public, "1.2.3", &"cd".repeat(32), &good), "another file");
+        assert!(!verify(SIGNING_KEYS, "1.2.3", &sha, &good), "another key");
+        assert!(verify(&during_a_change, "1.2.3", &sha, &good), "while the key is replaced, either one passes");
+        assert!(!verify(&public, "1.2.3", &sha, "zz"));
+        assert!(!verify(&public, "1.2.3", &sha, &"é".repeat(64)));
+    }
+    #[test]
+    fn the_built_in_keys_are_real_keys() {
+        assert!(!SIGNING_KEYS.is_empty());
+        assert!(SIGNING_KEYS.iter().all(|k| VerifyingKey::from_bytes(k).is_ok()));
     }
     #[test]
     fn swap_keeps_a_way_back() {

@@ -1,0 +1,32 @@
+{
+    "version": "0.2.0",
+    "description": "Just F* Play: a one-file, TV-friendly media player. Opens full screen, plays everything, finds the subtitles.",
+    "homepage": "https://github.com/ben-bonobo/JFP",
+    "license": "GPL-3.0-or-later",
+    "notes": "JFP keeps its settings in Scoop's persist folder and updates itself; 'scoop update jfp' works too.",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/ben-bonobo/JFP/releases/download/v0.2.0/JFP.exe",
+            "hash": "df2b4c0b48d57de963c206fb6cf50540d26b3e26ce74a464d2254d4a98b4e076"
+        }
+    },
+    "bin": "JFP.exe",
+    "shortcuts": [
+        [
+            "JFP.exe",
+            "JFP"
+        ]
+    ],
+    "persist": "JFP-data",
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/ben-bonobo/JFP/releases/download/v$version/JFP.exe"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS.txt"
+        }
+    }
+}

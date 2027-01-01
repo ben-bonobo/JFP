@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: ben-bonobo.JFP
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: ben-bonobo
+PublisherUrl: https://github.com/ben-bonobo
+PublisherSupportUrl: https://github.com/ben-bonobo/JFP/issues
+PrivacyUrl: https://github.com/ben-bonobo/JFP/blob/main/PRIVACY.md
+PackageName: JFP
+PackageUrl: https://github.com/ben-bonobo/JFP
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/ben-bonobo/JFP/blob/main/LICENSE
+ShortDescription: Just F* Play. A one-file, TV-friendly media player that opens full screen and finds the subtitles.
+Description: |-
+  JFP plays video, music and photos full screen with every codec inside: no codec packs, no ads, no account.
+  It finds matching subtitles, plays the next episode by itself, and works from the sofa with a remote, gamepad or arrow keys.
+Moniker: jfp
+Tags:
+  - media-player
+  - video-player
+  - music-player
+  - subtitles
+  - mpv
+  - tv
+ReleaseNotesUrl: https://github.com/ben-bonobo/JFP/releases/tag/v0.2.0
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

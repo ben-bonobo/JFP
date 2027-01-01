@@ -18,6 +18,7 @@ No ads, no account, no telemetry, no codec packs, no settings maze.
 |---|---|---|
 | **Install** | [**JFP-Setup.exe**](https://github.com/ben-bonobo/JFP/releases/latest/download/JFP-Setup.exe) | Opens your videos, music and pictures with JFP. Start menu, uninstaller, no admin rights |
 | **Portable** | [JFP.exe](https://github.com/ben-bonobo/JFP/releases/latest/download/JFP.exe) | The whole player in one file. USB stick, TV PC, a friend's laptop |
+| **Scoop** | `scoop bucket add jfp https://github.com/ben-bonobo/JFP`<br>`scoop install jfp/jfp` | The portable player, kept up to date from the command line |
 
 Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
 
@@ -122,6 +123,7 @@ A media player opens files from everywhere, so this is taken seriously. [SECURIT
   gh attestation verify JFP-Setup.exe --repo ben-bonobo/JFP
   ```
   `SHA256SUMS.txt` is attached to each release too.
+- **Updates are signed.** JFP installs an update only when it carries a valid signature from JFP's own release key, kept apart from the files on GitHub. [SECURITY.md](SECURITY.md#the-release-key) shows how to check one by hand.
 - **Nothing phones home.** One request to GitHub at start to look for a new version, and you can turn it off. Films, shows and subtitles are looked up only after you said yes. [PRIVACY.md](PRIVACY.md) lists every connection.
 - **Files can't pull strings.** No scripts, no helper programs, no links from one file to another. File names can't style or break the interface.
 - **The engine is pinned.** The official mpv build, fixed by SHA-256, unpacked and checked before use.
