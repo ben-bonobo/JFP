@@ -995,6 +995,14 @@ mod tests {
         let known = credits(&show.cast[0].id).unwrap().len();
         println!("credits: tv {known}, film {}", credits(&film.cast[0].id).unwrap().len());
         assert!(known > 1);
+        // What does the trope wiki say when it refuses?
+        let r = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .user_agent(concat!("JFP/", env!("CARGO_PKG_VERSION"), " (https://github.com/ben-bonobo/JFP)"))
+            .build();
+        let mut r = ureq::Agent::from(r).get("https://allthetropes.org/w/api.php?format=json&action=query&meta=siteinfo").call().unwrap();
+        println!("wiki: {} {:?}", r.status(), r.headers());
+        println!("{}", r.body_mut().read_to_string().unwrap_or_default().chars().take(1500).collect::<String>());
         for i in [&film, &show] {
             let t = tropes(i).unwrap();
             println!("tropes: {} {} e.g. {:?}", t.page, t.items.len(), t.items.first().map(|t| &t.name));
