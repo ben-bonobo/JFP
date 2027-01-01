@@ -12,12 +12,25 @@ const API: &str = "https://api.github.com/repos/ben-bonobo/JFP/releases/latest";
 const DOWNLOADS: &str = "https://github.com/ben-bonobo/JFP/releases/download/";
 const ASSET: &str = "JFP.exe";
 const SIG: &str = "JFP.exe.sig";
-/// The public half of the key that signs every release (`scripts/update-key.pub.pem`).
+/// The public half of the key that signs every release, taken from `scripts/update-key.pub.pem` at build time.
 /// The private half exists only as the repository's `JFP_UPDATE_KEY` Actions secret.
-const SIGNING_KEY: [u8; 32] = [
-    0x61, 0xe2, 0x96, 0xc0, 0xcf, 0xb5, 0x13, 0x1d, 0xd8, 0x4c, 0x15, 0x60, 0x67, 0xc8, 0x54, 0xf4, 0x56, 0x84, 0x00, 0xa2, 0x61, 0x8d,
-    0x5d, 0xe2, 0x83, 0x6f, 0xbf, 0xb1, 0xb3, 0xa4, 0x37, 0x56,
-];
+const SIGNING_KEY: [u8; 32] = from_hex(env!("JFP_UPDATE_KEY"));
+const fn from_hex(s: &str) -> [u8; 32] {
+    const fn nibble(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            _ => panic!("not hex"),
+        }
+    }
+    let (b, mut out, mut i) = (s.as_bytes(), [0u8; 32], 0);
+    assert!(b.len() == 64);
+    while i < 32 {
+        out[i] = nibble(b[i * 2]) << 4 | nibble(b[i * 2 + 1]);
+        i += 1;
+    }
+    out
+}
 const MAX_SIZE: u64 = 400 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -212,22 +225,9 @@ mod tests {
         assert!(!verify(&public, "1.2.3", &sha, &"é".repeat(64)));
     }
     #[test]
-    fn the_built_in_key_is_the_published_one() {
-        // scripts/update-key.pub.pem is what CI checks each signature against before publishing.
-        let pem = include_str!("../scripts/update-key.pub.pem");
-        let b64: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
-        let abc = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let (mut bits, mut acc, mut der) = (0, 0u32, Vec::new());
-        for c in b64.bytes().filter(|c| *c != b'=') {
-            acc = acc << 6 | abc.iter().position(|a| *a == c).unwrap() as u32;
-            bits += 6;
-            if bits >= 8 {
-                bits -= 8;
-                der.push((acc >> bits) as u8);
-            }
-        }
-        assert_eq!(der[der.len() - 32..], SIGNING_KEY);
+    fn the_built_in_key_is_a_real_key() {
         assert!(VerifyingKey::from_bytes(&SIGNING_KEY).is_ok());
+        assert_eq!(hex(&SIGNING_KEY), env!("JFP_UPDATE_KEY"));
     }
     #[test]
     fn swap_keeps_a_way_back() {

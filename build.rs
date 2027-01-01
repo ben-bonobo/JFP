@@ -10,6 +10,7 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/jfp.ico");
     println!("cargo:rerun-if-changed=assets/jfp.manifest");
     println!("cargo:rustc-check-cfg=cfg(embedded_engine)");
+    update_key();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -31,4 +32,25 @@ fn main() {
     res.set("LegalCopyright", "GPL-3.0-or-later, github.com/ben-bonobo/JFP");
     res.set_manifest(include_str!("assets/jfp.manifest"));
     res.compile().expect("compile Windows resources");
+}
+
+/// The public release key, from `scripts/update-key.pub.pem` (the only place it is written down), as hex.
+fn update_key() {
+    println!("cargo:rerun-if-changed=scripts/update-key.pub.pem");
+    let pem = fs::read_to_string("scripts/update-key.pub.pem").expect("scripts/update-key.pub.pem");
+    let abc = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (mut bits, mut acc, mut der) = (0, 0u32, Vec::new());
+    for c in pem.lines().filter(|l| !l.starts_with("-----")).flat_map(|l| l.trim().bytes()).filter(|c| *c != b'=') {
+        acc = (acc << 6 | abc.iter().position(|a| *a == c).expect("base64") as u32) & 0xFFFF;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            der.push((acc >> bits) as u8);
+        }
+    }
+    // An Ed25519 public key in DER: 12 bytes that say so, then the 32-byte key.
+    const ED25519: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+    assert!(der.len() == 44 && der[..12] == ED25519, "scripts/update-key.pub.pem is not an Ed25519 public key");
+    let hex: String = der[12..].iter().map(|b| format!("{b:02x}")).collect();
+    println!("cargo:rustc-env=JFP_UPDATE_KEY={hex}");
 }

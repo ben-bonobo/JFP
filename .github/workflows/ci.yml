@@ -108,9 +108,12 @@ jobs:
         env:
           KEY: ${{ secrets.JFP_UPDATE_KEY }}
         run: |
-          if [ -z "$KEY" ]; then echo "::error::The secret JFP_UPDATE_KEY is missing, so this release can't be signed. SECURITY.md says how to set it."; exit 1; fi
+          if [ -z "$KEY" ]; then echo "::error::The secret JFP_UPDATE_KEY is missing, so this release can't be signed. Run scripts/owner-setup.ps1."; exit 1; fi
           printf 'JFP.exe %s %s\n' "$VERSION" "$(sha256sum dist/JFP.exe | cut -d' ' -f1)" > signed.txt
           (umask 077; printf '%s\n' "$KEY" > key.pem)
+          if ! cmp -s <(openssl pkey -in key.pem -pubout) <(openssl pkey -pubin -in scripts/update-key.pub.pem); then
+            rm -f key.pem; echo "::error::JFP_UPDATE_KEY does not match scripts/update-key.pub.pem. Run scripts/owner-setup.ps1."; exit 1
+          fi
           openssl pkeyutl -sign -inkey key.pem -rawin -in signed.txt -out sig.bin
           rm -f key.pem
           # The same check the player makes, with the public key in the repository.
