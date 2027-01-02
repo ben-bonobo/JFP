@@ -471,11 +471,8 @@ impl App {
                 y + 4.0
             }
             (PanelKind::Tropes, None) => {
-                let status = if a.busy {
-                    tr("Looking it up…")
-                } else {
-                    tr("Not certain from the name alone. Pick it once and JFP remembers.")
-                };
+                let status =
+                    if a.busy { tr("Looking it up…") } else { tr("Not certain from the name alone. Pick it once and JFP remembers.") };
                 put(&mut y, status, 24.0, W::Reg, draw::MID, 4);
                 y + 8.0
             }

@@ -880,7 +880,7 @@ fn portrait(id: &str) -> Option<String> {
                 return Some(url);
             }
             let title = online::encode(entity["sitelinks"]["enwiki"]["title"].as_str()?);
-            let query = format!("action=query&prop=pageimages&pithumbsize=320&pilicense=free&redirects=1&titles={title}");
+            let query = format!("action=query&prop=pageimages&pithumbsize=330&pilicense=free&redirects=1&titles={title}");
             let page = get(Site::Wikipedia, &query).ok()??;
             page["query"]["pages"][0]["thumbnail"]["source"].as_str().map(String::from)
         }
@@ -941,7 +941,7 @@ fn poster(video: &Path, id: Option<String>, source: Option<String>) -> Option<Rg
     let stem = video.file_stem()?.to_string_lossy();
     for suffix in ["-poster.jpg", ".jpg", ".png", ".webp", "-poster.png", "-poster.webp"] {
         if let Some(img) = local_image(&video.with_file_name(format!("{stem}{suffix}"))) {
-            return Some(img.thumbnail(450, 675));
+            return Some(image::DynamicImage::ImageRgb8(img).thumbnail(450, 675).into_rgb8());
         }
     }
     let id = id?;
@@ -955,8 +955,14 @@ fn poster(video: &Path, id: Option<String>, source: Option<String>) -> Option<Rg
                     show["image"]["medium"].as_str().map(String::from)
                 }
                 "wikidata" if key.strip_prefix('Q')?.parse::<u64>().is_ok() => {
-                    let entity = entities(&[key.to_string()], "claims").ok()?.pop()?;
-                    commons_file(&entity, "P3383")
+                    let entity = entities(&[key.to_string()], "claims|sitelinks").ok()?.pop()?;
+                    commons_file(&entity, "P3383").or_else(|| {
+                        let title = online::encode(entity["sitelinks"]["enwiki"]["title"].as_str()?);
+                        let params = "action=query&prop=pageimages&pithumbsize=330&pilicense=free&redirects=1";
+                        let page = get(Site::Wikipedia, &format!("{params}&titles={title}")).ok()??;
+                        let src = page["query"]["pages"][0]["thumbnail"]["source"].as_str()?;
+                        src.to_ascii_lowercase().contains("poster").then(|| src.to_string())
+                    })
                 }
                 _ => None,
             }
