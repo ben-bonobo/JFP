@@ -38,6 +38,8 @@ pub struct About {
     /// Films and shows on the home screen.
     home: HashMap<PathBuf, Box<Info>>,
     asked: HashSet<PathBuf>,
+    posters: HashMap<PathBuf, Option<String>>,
+    faces: HashSet<String>,
 }
 impl About {
     pub fn new(desk: Sender<Job>) -> About {
@@ -57,7 +59,12 @@ impl About {
             meanings: HashMap::new(),
             home: HashMap::new(),
             asked: HashSet::new(),
+            posters: HashMap::new(),
+            faces: HashSet::new(),
         }
+    }
+    pub(super) fn reset_posters(&mut self) {
+        self.posters.clear();
     }
     fn send(&self, j: Job) {
         self.desk.send(j).ok();
@@ -119,13 +126,9 @@ impl App {
         }
         self.look(true);
         self.open_panel(PanelKind::About);
-        self.want_faces();
     }
-    fn want_faces(&mut self) {
-        let Some(i) = &self.about.info else { return };
-        for u in i.people().filter_map(|p| p.photo.as_ref()).filter(|u| !self.pics.contains_key(Path::new(u))) {
-            self.about.send(Job::Photo(u.clone()));
-        }
+    pub(super) fn poster_key(video: &Path) -> PathBuf {
+        PathBuf::from(format!("poster|{}", video.display()))
     }
     /// Names and stories for the home screen.
     pub(super) fn know_home(&mut self) {
@@ -141,8 +144,15 @@ impl App {
                     self.about.send(Job::Look(pic.clone(), minutes, false, false));
                 }
             }
-            if let Some(i) = self.about.home.get(pic) {
+            let info = self.about.home.get(pic);
+            if let Some(i) = info {
                 c.title = i.headline();
+            }
+            let id = info.filter(|_| may).map(|i| i.id.clone());
+            if self.about.posters.get(pic) != Some(&id) {
+                let source = info.and_then(|i| i.poster.clone());
+                self.about.posters.insert(pic.clone(), id.clone());
+                self.about.send(Job::Poster(pic.clone(), id, source));
             }
         }
     }
@@ -173,8 +183,8 @@ impl App {
                     if self.playing {
                         self.describe();
                     }
-                    if self.panel.as_ref().is_some_and(|p| p.kind == PanelKind::About) {
-                        self.want_faces();
+                    if self.panel.as_ref().is_some_and(|p| p.kind == PanelKind::Tropes) && self.about.info.is_some() {
+                        self.about_act(RowId::TropesOpen);
                     }
                 }
                 if !self.playing && self.panel.is_none() {
@@ -191,11 +201,21 @@ impl App {
                     w.2 = Some(r);
                 }
             }
-            Found::Tropes(id, r) => self.about.tropes = Some((id, r)),
+            Found::Tropes(id, r) => {
+                if self.about.info.as_ref().is_some_and(|i| i.id == id) {
+                    self.about.tropes = Some((id, r));
+                }
+            }
             Found::Meaning(p, m) => {
                 self.about.meanings.insert(p, m);
             }
+            Found::Poster(path, img) => {
+                let key = Self::poster_key(&path);
+                self.bitmaps.retain(|name, _| !name.starts_with(&format!("{}|", key.display())));
+                self.pics.insert(key, img);
+            }
             Found::Photo(u, img) => {
+                self.about.faces.remove(&u);
                 // Portraits: the face is near the top.
                 let face = img.map(|i| {
                     let side = i.width().min(i.height());
@@ -243,12 +263,11 @@ impl App {
         let a = &self.about;
         match (k, &a.info) {
             (PanelKind::About, Some(i)) => {
-                let mut v = Vec::new();
+                let mut v = vec![row(RowId::TropesOpen, tr("Tropes"), "")];
                 if self.type_.wrap(i.plot(), 24.0, W::Reg, self.panel_width() - 88.0, STORY + 1).len() > STORY {
                     v.push(row(RowId::Story, if a.full { tr("Show less") } else { tr("Read it all") }, ""));
                 }
                 v.extend(i.people().enumerate().map(|(n, p)| row(RowId::Who(n), &p.name, &p.role)));
-                v.push(row(RowId::TropesOpen, tr("Tropes"), ""));
                 if i.imdb.is_some() {
                     v.push(row(RowId::Web(Web::Imdb), trf("Open on {}", &[&"IMDb"]), ""));
                 }
@@ -260,22 +279,25 @@ impl App {
                 v.push(row(RowId::Matches, tr("Not this one?"), ""));
                 v
             }
-            (PanelKind::About, None) | (PanelKind::Matches, _) => self.match_rows(),
+            (PanelKind::About, None) => {
+                let mut v = self.match_rows();
+                v.insert(0, row(RowId::TropesOpen, tr("Tropes"), ""));
+                v
+            }
+            (PanelKind::Matches, _) => self.match_rows(),
             (PanelKind::Person, _) => match a.who.as_ref().and_then(|w| w.2.as_ref()) {
                 Some(Ok(l)) => {
                     l.iter().enumerate().map(|(i, m)| row(RowId::Known(i), &m.title, m.sub.split(',').next().unwrap_or(""))).collect()
                 }
                 _ => vec![],
             },
-            (PanelKind::Tropes, Some(i)) => {
+            (PanelKind::Tropes, _) => {
                 let mut v = Vec::new();
                 if let Some((_, Ok(t))) = &a.tropes {
                     v.extend(t.items.iter().enumerate().map(|(n, t)| row(RowId::Trope(n), &t.name, "")));
-                    if !v.is_empty() {
-                        v.push(row(RowId::Web(Web::TropeList), trf("Open on {}", &[&"All The Tropes"]), ""));
-                    }
                 }
-                if i.tvtropes.is_some() {
+                v.push(row(RowId::Web(Web::TropeList), trf("Open on {}", &[&"All The Tropes"]), ""));
+                if a.info.as_ref().is_some_and(|i| i.tvtropes.is_some()) {
                     v.push(row(RowId::Web(Web::TvTropes), trf("Open on {}", &[&"TV Tropes"]), ""));
                 }
                 v
@@ -305,7 +327,7 @@ impl App {
             RowId::Who(n) => {
                 let Some(p) = self.about.info.as_ref().and_then(|i| i.people().nth(n).cloned()) else { return true };
                 let key = p.photo.as_ref().unwrap_or(&p.id);
-                if !self.pics.get(Path::new(key)).is_some_and(Option::is_some) {
+                if !self.pics.get(Path::new(key)).is_some_and(Option::is_some) && self.about.faces.insert(key.clone()) {
                     self.about.send(Job::Photo(key.clone()));
                 }
                 self.about.send(Job::Person(p.id.clone()));
@@ -313,7 +335,10 @@ impl App {
                 self.open_panel(PanelKind::Person);
             }
             RowId::TropesOpen => {
-                let Some(i) = self.about.info.clone() else { return true };
+                let Some(i) = self.about.info.clone() else {
+                    self.open_panel(PanelKind::Tropes);
+                    return true;
+                };
                 if self.about.tropes.as_ref().is_none_or(|t| t.0 != i.id || t.1.is_err()) {
                     self.about.tropes = None;
                     self.about.send(Job::Tropes(i));
@@ -340,6 +365,7 @@ impl App {
                 (self.about.info, self.about.why, self.about.matches, self.about.busy) = (None, None, None, true);
                 // A whole show changes its name at once.
                 self.about.home.clear();
+                self.about.tropes = None;
                 self.about.asked.clear();
                 self.open_panel(PanelKind::About);
             }
@@ -349,14 +375,21 @@ impl App {
         true
     }
     fn open_web(&mut self, w: Web) {
-        let Some(i) = &self.about.info else { return };
+        let fallback = Info { title: pretty(&self.about.file), ..Info::default() };
+        let i = self.about.info.as_deref().unwrap_or(&fallback);
         let page = match w {
             Web::Imdb => {
                 i.imdb.as_ref().filter(|t| t.bytes().all(|b| b.is_ascii_alphanumeric())).map(|t| format!("https://www.imdb.com/title/{t}/"))
             }
             Web::TvTropes => i.tvtropes.clone(),
             Web::Source => Some(i.page.clone()),
-            Web::TropeList => self.about.tropes.as_ref().and_then(|t| Some(t.1.as_ref().ok()?.page.clone())),
+            Web::TropeList => {
+                let list = self.about.tropes.as_ref().and_then(|t| t.1.as_ref().ok()).filter(|t| !t.page.is_empty());
+                Some(list.map_or_else(
+                    || format!("https://allthetropes.org/wiki/Special:Search?search={}", online::encode(&i.title)),
+                    |t| t.page.clone(),
+                ))
+            }
             Web::TropePage => {
                 self.about.trope().map(|t| format!("https://allthetropes.org/wiki/{}", online::encode(&t.page.replace(' ', "_"))))
             }
@@ -437,6 +470,12 @@ impl App {
                 put(&mut y, s, 24.0, W::Semi, draw::HI, 2);
                 y + 4.0
             }
+            (PanelKind::Tropes, None) => {
+                let status =
+                    if a.busy { tr("Looking it up…") } else { tr("Not certain from the name alone. Pick it once and JFP remembers.") };
+                put(&mut y, status, 24.0, W::Reg, draw::MID, 4);
+                y + 8.0
+            }
             (PanelKind::Tropes, Some(i)) => {
                 let s = match &a.tropes {
                     None => tr("Looking for tropes…").to_string(),
@@ -500,7 +539,11 @@ impl App {
             words.first().map_or(String::new(), |w| first(w)),
             words.iter().skip(1).last().map_or(String::new(), |w| first(w))
         );
-        let photo = PathBuf::from(p.photo.as_ref().unwrap_or(&p.id));
+        let key = p.photo.as_ref().unwrap_or(&p.id).clone();
+        let photo = PathBuf::from(&key);
+        if !self.pics.contains_key(&photo) && self.about.faces.insert(key.clone()) {
+            self.about.send(Job::Photo(key));
+        }
         d.round(r, 12.0, draw::LINE, 1.0);
         d.text(r.cx(), r.cy(), 20.0, W::Semi, draw::HI, Al::Center, &initials);
         let (s, h) = (self.scale(), self.view().1);

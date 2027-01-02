@@ -828,6 +828,7 @@ impl App {
             Msg::Thumb(Done::Card(p, img, dur)) => {
                 if self.pics.len() > 400 {
                     self.pics.clear();
+                    self.about.reset_posters();
                 }
                 self.durs.insert(p.clone(), dur);
                 self.pics.insert(p, img);
@@ -3020,7 +3021,7 @@ impl App {
             let ic = match t {
                 Top::Back => icon::BACK,
                 Top::Update => icon::DOWN,
-                Top::Settings => icon::TUNE,
+                Top::Settings => icon::GEAR,
                 Top::Minimise => icon::MINIMISE,
                 Top::Window => icon::WINDOW,
                 Top::Close => icon::CLOSE,
@@ -3154,8 +3155,10 @@ impl App {
             if on {
                 d.ring(t, 12.0, 4.0, draw::ACCENT);
             }
-            match self.pics.get(pic) {
-                Some(Some(_)) => slots.extend(self.card_slot(pic, t, s, c.progress, c.done, head - 8.0, h)),
+            let poster = Self::poster_key(pic);
+            let image = if page.dir.is_none() && self.pics.get(&poster).is_some_and(Option::is_some) { &poster } else { pic };
+            match self.pics.get(image) {
+                Some(Some(_)) => slots.extend(self.card_slot(image, t, s, c.progress, c.done, head - 8.0, h)),
                 known => {
                     d.icon(c.icon, t.cx(), t.cy(), 48.0, draw::LINE);
                     if known.is_none() {
@@ -3201,7 +3204,12 @@ impl App {
         };
         // Pictures sit above drawn text, so this one starts below the top bar.
         let (bw, bh) = ((w * 0.58 * s) as usize, ((head - 36.0 - BAR) * s) as usize);
-        if let Some(Some(img)) = self.pics.get(&pic) {
+        let poster = Self::poster_key(&pic);
+        if self.pics.get(&poster).is_some_and(Option::is_some) {
+            let height = head - BAR - 36.0;
+            let rect = Rect::new(w * 0.75 - height / 3.0, BAR, height * 2.0 / 3.0, height);
+            slots.extend(self.card_slot(&poster, rect, s, 0.0, false, BAR, head));
+        } else if let Some(Some(img)) = self.pics.get(&pic) {
             let key = format!("hero|{}|{bw}x{bh}", pic.display());
             if !self.bitmaps.contains_key(&key) {
                 let b = backdrop(img, bw, bh, lang::now().rtl);
@@ -3463,7 +3471,7 @@ impl App {
                 Btn::Subs => (icon::SUBS, tr("Subtitles")),
                 Btn::Audio => (icon::AUDIO, tr("Sound track")),
                 Btn::Vol => (if self.now.mute || self.now.volume < 1.0 { icon::MUTED } else { icon::VOLUME }, volume.as_str()),
-                Btn::Options => (icon::TUNE, tr("Options")),
+                Btn::Options => (icon::GEAR, tr("Options")),
                 Btn::Full => (icon::FULL, if self.now.full { tr("Window") } else { tr("Full screen") }),
             };
             d.icon(ic, x, by, size, if on { draw::BG } else { draw::HI });

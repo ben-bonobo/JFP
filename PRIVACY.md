@@ -10,8 +10,9 @@ JFP has no account, no analytics, no advertising and no crash reporting. What yo
 | When there is a new version | `github.com` and its download servers | A request for the new file | The same switch |
 | When a video has no subtitles in your language, **after you said yes once** | `api.opensubtitles.com` and its download servers | The title, season and episode, or the year, a fingerprint of the file (from its size and 128 KB of it) and your languages | Settings → *Download missing subtitles* |
 | When you play or continue a film or show whose name says what it is, **after you said yes once**; or when you press `I` | `api.tvmaze.com`, `static.tvmaze.com` (photos), `www.wikidata.org`, `en.wikipedia.org` | The title and year, season and episode, or an IMDb number | Settings → *Look up films and shows* |
-| When you open an actor | `api.tvmaze.com`, `static.tvmaze.com`, `www.wikidata.org`, `en.wikipedia.org`, `upload.wikimedia.org` | Actor ID, article title and thumbnail request | Skip actor details |
-| When you open *Tropes* | `allthetropes.org`, `www.wikidata.org` | The title, and the tropes you open | Don't open it |
+| When Home shows a recognized video and lookups are enabled | `api.tvmaze.com`, `static.tvmaze.com`, `www.wikidata.org`, `en.wikipedia.org`, `upload.wikimedia.org` | Provider ID or poster filename and thumbnail request | Settings → *Look up movies and shows* |
+| When you view the cast or open an actor | `api.tvmaze.com`, `static.tvmaze.com`, `www.wikidata.org`, `en.wikipedia.org`, `upload.wikimedia.org` | Actor ID, article title and thumbnail request | Skip cast details |
+| When you open *Tropes* or follow its title search | `allthetropes.org`, `www.wikidata.org` | The title, and the tropes you open | Don't open it |
 | When you open a link | The address you opened | What any player sends to fetch a stream | Don't open it |
 | When that link is an episode | The same server | A question whether the next episode's address exists | Settings → *Play the next file* |
 

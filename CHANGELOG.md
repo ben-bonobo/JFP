@@ -2,6 +2,13 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
+## 0.4.2
+
+- Show actor portraits directly in the cast list. Try Wikimedia Commons and Wikipedia for films and TVmaze for shows.
+- Look for posters beside videos and online on the home screen. Keep the video preview when artwork is missing.
+- Put Tropes first in the information menu, with a search fallback for unmatched titles.
+- Use a gear for Settings and playback options.
+
 ## 0.4.1
 
 - Stop pauses video at the beginning. Settings → Resume videos controls whether reopening continues playback.
