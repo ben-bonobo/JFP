@@ -317,7 +317,6 @@ struct Now {
     artist: String,
     album: String,
     cover: bool,
-    audio_count: usize,
     sub_request: Option<Instant>,
     sub_chosen: bool,
     chapters: Vec<f64>,
@@ -691,7 +690,6 @@ impl App {
                 (n.time, n.dur, n.title, n.artist, n.album, n.cover) = (0.0, 0.0, String::new(), String::new(), String::new(), false);
                 n.sub_request = None;
                 n.sub_chosen = false;
-                n.audio_count = 0;
                 n.chapters.clear();
                 n.marks.clear();
                 n.kind = match self.q.now() {
@@ -1265,7 +1263,6 @@ impl App {
             }
             None => String::new(),
         };
-        self.now.audio_count = self.tracks("audio").len();
         let cover = !self.tracks("video").is_empty();
         let video = self.now.kind == Some(Kind::Video);
         let known = self.q.now().filter(|_| video).and_then(|s| info::cached(&s.key())).map(|i| i.headline());
@@ -2520,11 +2517,17 @@ impl App {
             }
             PanelKind::Audio => {
                 let aid = cur("aid");
-                for t in self.tracks("audio") {
+                let tracks = self.tracks("audio");
+                let languages = tracks.iter().map(|t| t["lang"].as_str().unwrap_or("")).collect::<Vec<_>>();
+                let active = tracks.iter().position(|t| t["id"].as_i64() == aid);
+                let (order, more) = subs::audio_menu(&languages, &pr.audio_lang, active, expanded);
+                for i in order {
+                    let t = &tracks[i];
                     let id = t["id"].as_i64().unwrap_or(0);
-                    let name = track_name(&t);
-                    let label = if self.now.audio_count > 1 { format!("{id} · {name}") } else { name };
-                    pick(RowId::Aud(id), label, aid == Some(id));
+                    pick(RowId::Aud(id), track_name(t), aid == Some(id));
+                }
+                if more {
+                    pick(RowId::MoreLanguages, tr("More").into(), false);
                 }
             }
             PanelKind::Fonts => {
@@ -3475,11 +3478,6 @@ impl App {
                 Btn::Full => (icon::FULL, if self.now.full { tr("Window") } else { tr("Full screen") }),
             };
             d.icon(ic, x, by, size, if on { draw::BG } else { draw::HI });
-            if *b == Btn::Audio && self.now.audio_count > 1 {
-                let count = self.now.audio_count.to_string();
-                let color = if on { draw::BG } else { draw::HI };
-                d.text(x + 21.0, by - 17.0, 20.0, W::Semi, color, Al::Center, &count);
-            }
             if on {
                 let tw = d.fonts.width(label, 20.0, W::Semi);
                 let lx = x.max(m + tw / 2.0 - 14.0).min(w - m - tw / 2.0 + 14.0);

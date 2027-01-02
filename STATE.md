@@ -4,6 +4,8 @@
 
 **Works:** see [CHANGELOG.md](CHANGELOG.md). **Tested:** see [docs/TESTING.md](docs/TESTING.md).
 
+**Unreleased:** Sound shows five tracks and More, with the current selection visible and no count badge.
+
 **Updates:** signed with Ed25519 from 0.3.1 on. The key is the secret `JFP_UPDATE_KEY`; its public half is `scripts/update-key.pub.pem`, and CI's *signing-key* job on `main` proves the two match. `scripts/owner-setup.ps1` stops at the first failed step. Installs: installer, portable, Scoop (this repository is the bucket); winget manifests in `packaging/winget` wait for their first submission.
 
 **Known gaps**
