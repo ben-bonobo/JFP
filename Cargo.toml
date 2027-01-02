@@ -22,7 +22,7 @@ qrcode = { version = "0.15", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-skrifa = "0.40"
+skrifa = "0.50"
 ureq = { version = "3", features = ["json"] }
 
 [target.'cfg(windows)'.dependencies]
