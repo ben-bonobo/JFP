@@ -1,6 +1,6 @@
 # State
 
-**Version:** 0.4.0. **Engine:** mpv 0.42.0. **Platform:** Windows 10 (1809) and 11, x64.
+**Version:** 0.4.1. **Engine:** mpv 0.42.0. **Platform:** Windows 10 (1809) and 11, x64.
 
 **Works:** see [CHANGELOG.md](CHANGELOG.md). **Tested:** see [docs/TESTING.md](docs/TESTING.md).
 

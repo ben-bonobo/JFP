@@ -2,7 +2,7 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## 0.4.1
 
 - Stop pauses video at the beginning. Settings → Resume videos controls whether reopening continues playback.
 - The sound button shows available tracks, including matching audio files beside a video.

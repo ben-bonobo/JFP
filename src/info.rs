@@ -972,6 +972,12 @@ mod tests {
         subs::tokens(s)
     }
     #[test]
+    fn portraits_reject_invalid_ids_and_untrusted_hosts() {
+        assert!(portrait("wikidata:Q123&extra=1").is_none());
+        assert!(portrait("tvmaze:12/other").is_none());
+        assert!(photo("https://upload.wikimedia.org.example.org/wikipedia/face.jpg").is_none());
+    }
+    #[test]
     fn names_say_what_they_are() {
         let a = |p: &str| ask(Path::new(p));
         assert_eq!(a("/v/Jaws (1975).mkv"), Ask { title: w("jaws"), year: Some(1975), ..Ask::default() });
