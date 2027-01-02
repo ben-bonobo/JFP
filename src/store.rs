@@ -10,6 +10,7 @@ pub struct Prefs {
     pub lang: String,
     pub fullscreen: bool,
     pub auto_next: bool,
+    pub resume_videos: bool,
     pub subs_on: bool,
     /// Subtitle languages, most wanted first.
     pub sub_langs: Vec<String>,
@@ -42,6 +43,7 @@ impl Default for Prefs {
             lang: "en".into(),
             fullscreen: true,
             auto_next: true,
+            resume_videos: true,
             subs_on: true,
             sub_langs: crate::platform::languages(),
             audio_lang: String::new(),
@@ -128,6 +130,9 @@ impl Store {
     }
     /// Where to start: nothing under 15 seconds, nothing that was finished.
     pub fn resume(&self, p: &Path) -> Option<f64> {
+        if !self.prefs.resume_videos && crate::media::kind(p) != Some(crate::media::Kind::Audio) {
+            return None;
+        }
         self.get(p).filter(|i| !i.done && i.pos >= 15.0).map(|i| i.pos)
     }
     /// The latest of each show, and of each folder of films, newest first. A finished episode points at the next one.
@@ -200,6 +205,12 @@ mod tests {
         assert_eq!(s.resume(p), None);
         s.mark(p, 500.0, 1000.0, 2);
         assert_eq!(s.resume(p), Some(500.0));
+        s.prefs.resume_videos = false;
+        assert_eq!(s.resume(p), None);
+        s.prefs.resume_videos = true;
+        assert_eq!(s.resume(p), Some(500.0));
+        s.mark(p, 0.0, 1000.0, 3);
+        assert_eq!(s.resume(p), None);
         s.mark(p, 960.0, 1000.0, 3);
         assert_eq!(s.resume(p), None);
         assert!(s.get(p).unwrap().done);

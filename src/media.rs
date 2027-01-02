@@ -125,6 +125,31 @@ pub fn list(dir: &Path) -> std::io::Result<Listing> {
     Ok(l)
 }
 
+/// Only a matching basename, optionally followed by a language tag, can supply an extra soundtrack.
+pub fn audio_files(video: &Path) -> Vec<(PathBuf, &'static str)> {
+    let Some(dir) = video.parent() else { return vec![] };
+    let Some(name) = video.file_stem().and_then(|s| s.to_str()) else { return vec![] };
+    let name = name.to_lowercase();
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = entry.path();
+        if kind(&p) != Some(Kind::Audio) || !entry.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else { continue };
+        let stem = stem.to_lowercase();
+        if stem == name {
+            out.push((p, ""));
+        } else if let Some(tag) = stem.strip_prefix(&name).and_then(|s| s.strip_prefix('.')) {
+            if let Some(code) = crate::subs::lang_code(tag) {
+                out.push((p, code));
+            }
+        }
+    }
+    out.sort_by(|a, b| by_name(&a.0, &b.0));
+    out
+}
+
 /// Opening an episode plays its show, in order and across seasons. Anything else plays its folder:
 /// same kind of media, natural order, starting at that file.
 pub fn around(file: &Path) -> (Vec<PathBuf>, usize) {

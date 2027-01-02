@@ -218,3 +218,5 @@ Drive {} = Sürücü {}
 No answer from {}. Is the internet on? = {} yanıt vermiyor. İnternet açık mı?
 {} is busy, try again in a minute = {} meşgul, bir dakika sonra yeniden dene
 All The Tropes doesn't let apps in from this network = All The Tropes bu ağdan uygulamalara izin vermiyor
+More = Diğer
+Resume videos = Videoları kaldığı yerden oynat

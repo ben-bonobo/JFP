@@ -3,12 +3,8 @@ use crate::{media, subs, update};
 use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 const MAX_SUB: u64 = 5 * 1024 * 1024;
-/// How long "nothing found" is believed before asking the service again.
-const RETRY: Duration = Duration::from_secs(3 * 24 * 3600);
-
 /// The app's key, built into releases, or the person's own in `opensubtitles.key` in the data folder.
 pub fn key() -> Option<String> {
     let own = std::fs::read_to_string(crate::paths::data().join("opensubtitles.key")).unwrap_or_default();
@@ -178,10 +174,6 @@ pub fn cached(video: &Path) -> Vec<subs::SubFile> {
 pub fn fetch(video: &Path, langs: &[String]) -> Result<Option<(PathBuf, &'static str)>, String> {
     let key = key().ok_or("no OpenSubtitles key")?;
     let base = dir().join(crate::thumbs::cache_name(video));
-    let none = base.with_extension(format!("{}.none", langs.join("-")));
-    if std::fs::metadata(&none).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a < RETRY)) {
-        return Ok(None);
-    }
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     let w = wanted(video);
     if w.title.is_empty() && w.hash.is_empty() {
@@ -201,7 +193,6 @@ pub fn fetch(video: &Path, langs: &[String]) -> Result<Option<(PathBuf, &'static
         .and_then(|mut r| r.body_mut().read_json())
         .map_err(plain)?;
     let Some((id, lang)) = choose(&found, &w, langs) else {
-        std::fs::write(&none, b"").ok();
         return Ok(None);
     };
     let link: Value = agent

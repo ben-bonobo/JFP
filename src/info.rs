@@ -855,9 +855,30 @@ fn look(p: &Path, minutes: f64, fingerprint: bool, asked: bool) -> Result<Box<In
     }
     r.map(Box::new)
 }
+/// Resolve the exact cast member by provider ID. Never guess from a shared name.
+fn portrait(id: &str) -> Option<String> {
+    let (site, key) = id.split_once(':')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match site {
+        "wikidata" if digits(key.strip_prefix('Q')?) => {
+            let entity = entities(&[key.to_string()], "sitelinks").ok()?.pop()?;
+            let title = online::encode(entity["sitelinks"]["enwiki"]["title"].as_str()?);
+            let query = format!("action=query&prop=pageimages&pithumbsize=320&pilicense=free&redirects=1&titles={title}");
+            let page = get(Site::Wikipedia, &query).ok()??;
+            page["query"]["pages"][0]["thumbnail"]["source"].as_str().map(String::from)
+        }
+        "tvmaze" if digits(key) => {
+            let person = get(Site::Tvmaze, &format!("/people/{key}")).ok()??;
+            person["image"]["medium"].as_str().map(String::from)
+        }
+        _ => None,
+    }
+}
 fn photo(url: &str) -> Option<RgbImage> {
     use std::io::Read;
-    let ok = url.starts_with("https://static.tvmaze.com/") || (cfg!(debug_assertions) && url.starts_with("http://127.0.0.1:"));
+    let ok = url.starts_with("https://static.tvmaze.com/")
+        || url.starts_with("https://upload.wikimedia.org/wikipedia/")
+        || (cfg!(debug_assertions) && url.starts_with("http://127.0.0.1:"));
     if !ok {
         return None;
     }
@@ -918,7 +939,7 @@ fn work(j: Job) -> Found {
             Found::Meaning(p, m.unwrap_or_default())
         }
         Job::Photo(u) => {
-            let i = photo(&u);
+            let i = if u.starts_with("http") { photo(&u) } else { portrait(&u).and_then(|url| photo(&url)) };
             Found::Photo(u, i)
         }
     }

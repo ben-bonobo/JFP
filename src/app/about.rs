@@ -304,6 +304,10 @@ impl App {
             RowId::Known(_) => {}
             RowId::Who(n) => {
                 let Some(p) = self.about.info.as_ref().and_then(|i| i.people().nth(n).cloned()) else { return true };
+                let key = p.photo.as_ref().unwrap_or(&p.id);
+                if !self.pics.get(Path::new(key)).is_some_and(Option::is_some) {
+                    self.about.send(Job::Photo(key.clone()));
+                }
                 self.about.send(Job::Person(p.id.clone()));
                 self.about.who = Some((n, p, None));
                 self.open_panel(PanelKind::Person);
@@ -481,6 +485,11 @@ impl App {
         };
         (all, top)
     }
+    pub(super) fn person_face(&mut self, d: &mut Draw, r: Rect, slots: &mut Vec<Slot>) {
+        if let Some((n, _, _)) = &self.about.who {
+            self.about_face(d, *n, r, slots);
+        }
+    }
     /// A photo, or the initials when there is none.
     pub(super) fn about_face(&mut self, d: &mut Draw, n: usize, r: Rect, slots: &mut Vec<Slot>) {
         let Some(p) = self.about.info.as_ref().and_then(|i| i.people().nth(n)) else { return };
@@ -491,12 +500,10 @@ impl App {
             words.first().map_or(String::new(), |w| first(w)),
             words.iter().skip(1).last().map_or(String::new(), |w| first(w))
         );
-        let photo = p.photo.as_ref().map(PathBuf::from);
+        let photo = PathBuf::from(p.photo.as_ref().unwrap_or(&p.id));
         d.round(r, 12.0, draw::LINE, 1.0);
         d.text(r.cx(), r.cy(), 20.0, W::Semi, draw::HI, Al::Center, &initials);
-        if let Some(p) = photo {
-            let (s, h) = (self.scale(), self.view().1);
-            slots.extend(self.card_slot(&p, r, s, 0.0, false, 0.0, h));
-        }
+        let (s, h) = (self.scale(), self.view().1);
+        slots.extend(self.card_slot(&photo, r, s, 0.0, false, 100.0, h - 16.0));
     }
 }

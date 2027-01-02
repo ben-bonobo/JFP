@@ -218,3 +218,5 @@ Drive {} = Dysk {}
 No answer from {}. Is the internet on? = {} nie odpowiada. Czy internet działa?
 {} is busy, try again in a minute = {} jest zajęty, spróbuj za minutę
 All The Tropes doesn't let apps in from this network = All The Tropes nie wpuszcza aplikacji z tej sieci
+More = Więcej
+Resume videos = Wznawiaj filmy

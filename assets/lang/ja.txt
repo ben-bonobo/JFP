@@ -218,3 +218,5 @@ Drive {} = ドライブ {}
 No answer from {}. Is the internet on? = {} が応答しません。インターネットに接続していますか？
 {} is busy, try again in a minute = {} が混み合っています。1 分後にお試しください
 All The Tropes doesn't let apps in from this network = All The Tropes はこのネットワークからのアプリを受け付けません
+More = もっと
+Resume videos = 動画を続きから再生

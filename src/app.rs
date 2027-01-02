@@ -95,7 +95,7 @@ enum Msg {
     Open(String),
     Update(Upd),
     /// Subtitle search finished: for which video, what came back, and whether the person asked just now.
-    Subs(PathBuf, Result<Option<(PathBuf, &'static str)>, String>, bool),
+    Subs(PathBuf, Instant, Result<Option<(PathBuf, &'static str)>, String>, bool),
     /// The stream after this one exists.
     NextUrl(String, String),
     Found(info::Found),
@@ -145,11 +145,12 @@ struct Panel {
     scroll: f32,
     /// Keys moved the focus: bring it into view.
     reveal: bool,
+    expanded: bool,
     at: Instant,
 }
 impl Panel {
     fn new(kind: PanelKind, focus: usize) -> Option<Panel> {
-        Some(Panel { kind, focus, scroll: 0.0, reveal: true, at: Instant::now() })
+        Some(Panel { kind, focus, scroll: 0.0, reveal: true, expanded: false, at: Instant::now() })
     }
 }
 /// Where the film is being moved to. Several notches or presses become one jump.
@@ -203,11 +204,13 @@ enum RowId {
     Photo,
     Fullscreen,
     AutoNext,
+    ResumeVideos,
     SubsOn,
     SubLang,
     SubLang2,
     SubOnline,
     SubFind,
+    MoreLanguages,
     AskYes,
     AskLater,
     AskNever,
@@ -314,6 +317,9 @@ struct Now {
     artist: String,
     album: String,
     cover: bool,
+    audio_count: usize,
+    sub_request: Option<Instant>,
+    sub_chosen: bool,
     chapters: Vec<f64>,
     marks: Vec<(f64, String)>,
     fit: usize,
@@ -683,6 +689,9 @@ impl App {
                 }
                 let n = &mut self.now;
                 (n.time, n.dur, n.title, n.artist, n.album, n.cover) = (0.0, 0.0, String::new(), String::new(), String::new(), false);
+                n.sub_request = None;
+                n.sub_chosen = false;
+                n.audio_count = 0;
                 n.chapters.clear();
                 n.marks.clear();
                 n.kind = match self.q.now() {
@@ -843,14 +852,23 @@ impl App {
                     self.refresh();
                 }
             }
-            Msg::Subs(video, result, asked) => {
+            Msg::Subs(video, request, result, asked) => {
+                if self.now.sub_request != Some(request) {
+                    return;
+                }
+                self.now.sub_request = None;
                 if self.q.now().map(Source::key) != Some(video) || !self.playing {
                     return;
                 }
                 match result {
                     Ok(Some((file, lang))) => {
                         let name = subs::lang_name(lang);
-                        if self.m.cmd(&["sub-add", &file.to_string_lossy(), "select", "OpenSubtitles", lang]).is_ok() {
+                        if !asked && self.store.prefs.sub_online != Some(true) {
+                            return;
+                        }
+                        let select = asked || (self.store.prefs.subs_on && !self.now.sub_chosen && self.m.get("sid").as_i64().is_none());
+                        let mode = if select { "select" } else { "auto" };
+                        if self.m.cmd(&["sub-add", &file.to_string_lossy(), mode, "OpenSubtitles", lang]).is_ok() {
                             self.say(trf("{} subtitles downloaded", &[&name]));
                         }
                     }
@@ -858,7 +876,9 @@ impl App {
                     Ok(None) => {}
                     Err(e) => {
                         crate::log(&format!("subtitles: {e}"));
-                        self.say(e);
+                        if asked {
+                            self.say(e);
+                        }
                     }
                 }
             }
@@ -1161,6 +1181,11 @@ impl App {
         if self.now.kind != Some(Kind::Video) {
             return;
         }
+        if let Some(video) = src.path() {
+            for (file, lang) in media::audio_files(video) {
+                self.m.cmd(&["audio-add", &file.to_string_lossy(), "auto", &paths::label(&file), lang]).ok();
+            }
+        }
         let beside = src.path().map(|p| subs::find(p)).unwrap_or_default();
         for s in beside.into_iter().chain(online::cached(&src.key())) {
             if let Some(cp) = s.codepage {
@@ -1239,6 +1264,7 @@ impl App {
             }
             None => String::new(),
         };
+        self.now.audio_count = self.tracks("audio").len();
         let cover = !self.tracks("video").is_empty();
         let video = self.now.kind == Some(Kind::Video);
         let known = self.q.now().filter(|_| video).and_then(|s| info::cached(&s.key())).map(|i| i.headline());
@@ -1317,11 +1343,22 @@ impl App {
         self.m.cmd(&["stop"]).ok();
         self.set_title("JFP");
     }
-    /// Stop for good: the film closes and the start screen comes up.
-    fn stop_all(&mut self) {
-        self.leave();
-        self.pages.truncate(1);
-        self.refresh();
+    /// Keep the video loaded so Play starts it again. Back still leaves the player.
+    fn stop_playback(&mut self) {
+        if self.now.kind != Some(Kind::Video) {
+            self.leave();
+            self.pages.truncate(1);
+            self.refresh();
+            return;
+        }
+        self.panel = None;
+        self.now.pause = true;
+        self.m.set("pause", "yes");
+        self.go_to(0.0, "absolute+exact");
+        if let Some(key) = self.q.now().map(Source::key) {
+            self.store.mark(&key, 0.0, self.now.dur, unix());
+            self.store.save();
+        }
     }
     /// Stop and show where the file lives.
     fn leave(&mut self) {
@@ -1726,19 +1763,13 @@ impl App {
         }
         self.dirty = true;
     }
-    /// Wanted subtitle languages this video lacks, best first. Stops at the first one it has or speaks.
     fn missing_subs(&self) -> Vec<String> {
-        let have: Vec<&str> = self.sub_tracks().iter().filter(|t| !t.forced).filter_map(|t| subs::lang_code(&t.lang)).collect();
-        let spoken = self.m.get("current-tracks/audio/lang");
-        let spoken = spoken.as_str().and_then(subs::lang_code);
-        let known = |l: &String| subs::lang_code(l).is_some_and(|c| have.contains(&c) || spoken == Some(c));
-        self.store.prefs.sub_langs.iter().take_while(|l| !known(l)).cloned().collect()
+        subs::missing(&self.sub_tracks(), &self.store.prefs.sub_langs)
     }
     /// Download missing subtitles: after a one-time question, or right away when `asked`.
     fn hunt_subs(&mut self, asked: bool) {
         let Some(key) = self.q.now().map(Source::key) else { return };
-        let worth = self.now.kind == Some(Kind::Video) && (asked || (self.now.dur > 120.0 && self.store.prefs.subs_on));
-        if !worth || online::key().is_none() {
+        if !self.playing || self.now.kind != Some(Kind::Video) || online::key().is_none() || self.now.sub_request.is_some() {
             return;
         }
         let langs = self.missing_subs();
@@ -1748,10 +1779,12 @@ impl App {
         if !asked && self.store.prefs.sub_online.is_none() {
             return self.ask_first();
         }
+        let request = Instant::now();
+        self.now.sub_request = Some(request);
         let (tx, m) = (self.tx.clone(), Arc::downgrade(&self.m));
         std::thread::spawn(move || {
             let r = online::fetch(&key, &langs);
-            tx.send(Msg::Subs(key, r, asked)).ok();
+            tx.send(Msg::Subs(key, request, r, asked)).ok();
             if let Some(m) = m.upgrade() {
                 m.wake()
             }
@@ -1866,6 +1899,9 @@ impl App {
             && self.panel.is_none()
         {
             return;
+        }
+        if key == "STOP" && self.playing {
+            return self.stop_playback();
         }
         // Keys that mean the same everywhere.
         match key {
@@ -2153,7 +2189,7 @@ impl App {
         match self.buttons().get(i) {
             Some(Btn::Prev) => self.jump(-1),
             Some(Btn::Play) => self.pause(),
-            Some(Btn::Stop) => self.stop_all(),
+            Some(Btn::Stop) => self.stop_playback(),
             Some(Btn::Next) => self.jump(1),
             Some(Btn::Back10) => self.seek(-1.0),
             Some(Btn::Vol) => {
@@ -2226,7 +2262,6 @@ impl App {
                 self.menu_closed = Instant::now();
             }
             "ESC" => self.leave(),
-            "STOP" => self.stop_all(),
             "FORWARD" | "l" => self.seek(1.0),
             "REWIND" | "j" => self.seek(-1.0),
             "i" => self.open_about(),
@@ -2291,6 +2326,7 @@ impl App {
     }
     /// A choice made once is the choice for the next file too.
     fn choose_sub(&mut self, id: Option<i64>) {
+        self.now.sub_chosen = true;
         self.m.set("sid", &id.map_or("no".into(), |i| i.to_string()));
         self.store.prefs.subs_on = id.is_some();
         let Some(t) = self.tracks("sub").into_iter().find(|t| id.is_some() && t["id"].as_i64() == id) else {
@@ -2459,14 +2495,23 @@ impl App {
         };
         let kind = self.panel.as_ref().map_or(PanelKind::Options, |p| p.kind);
         let pr = &self.store.prefs;
+        let expanded = self.panel.as_ref().is_some_and(|p| p.expanded);
         let cur = |p: &str| self.m.get(p).as_i64();
         match kind {
             PanelKind::Subs => {
                 let sid = cur("sid");
                 pick(RowId::SubOff, tr("Off").into(), sid.is_none());
-                for t in self.tracks("sub") {
+                let tracks = self.tracks("sub");
+                let languages = tracks.iter().map(|t| t["lang"].as_str().unwrap_or("")).collect::<Vec<_>>();
+                let active = tracks.iter().position(|t| t["id"].as_i64() == sid);
+                let (order, more) = subs::menu(&languages, &pr.sub_langs, active, expanded);
+                for i in order {
+                    let t = &tracks[i];
                     let id = t["id"].as_i64().unwrap_or(0);
-                    pick(RowId::Sub(id), track_name(&t), sid == Some(id));
+                    pick(RowId::Sub(id), track_name(t), sid == Some(id));
+                }
+                if more {
+                    pick(RowId::MoreLanguages, tr("More").into(), false);
                 }
                 if online::key().is_some() && !self.missing_subs().is_empty() {
                     pick(RowId::SubFind, trf("Find {} online", &[&subs::lang_name(&self.missing_subs()[0])]), false);
@@ -2476,7 +2521,9 @@ impl App {
                 let aid = cur("aid");
                 for t in self.tracks("audio") {
                     let id = t["id"].as_i64().unwrap_or(0);
-                    pick(RowId::Aud(id), track_name(&t), aid == Some(id));
+                    let name = track_name(&t);
+                    let label = if self.now.audio_count > 1 { format!("{id} · {name}") } else { name };
+                    pick(RowId::Aud(id), label, aid == Some(id));
                 }
             }
             PanelKind::Fonts => {
@@ -2511,8 +2558,19 @@ impl App {
             }
             PanelKind::SubLang1 | PanelKind::SubLang2 => {
                 let now = pr.sub_langs.get((kind == PanelKind::SubLang2) as usize).map_or("", |l| l);
-                for (i, c) in self.sub_lang_choices(kind).into_iter().enumerate() {
-                    pick(RowId::SetLang(i), if c.is_empty() { tr("None").into() } else { subs::lang_name(c) }, c == now);
+                let choices = self.sub_lang_choices(kind);
+                let start = usize::from(kind == PanelKind::SubLang2);
+                if start == 1 {
+                    pick(RowId::SetLang(0), tr("None").into(), now.is_empty());
+                }
+                let languages = &choices[start..];
+                let active = languages.iter().position(|&c| c == now);
+                let (order, more) = subs::menu(languages, &pr.sub_langs, active, expanded);
+                for i in order {
+                    pick(RowId::SetLang(i + start), subs::lang_name(languages[i]), languages[i] == now);
+                }
+                if more {
+                    pick(RowId::MoreLanguages, tr("More").into(), false);
                 }
             }
             k => v.extend(self.about_rows(k)),
@@ -2583,6 +2641,7 @@ impl App {
                 add(RowId::SubPrefsOpen, open, tr("Subtitles"), String::new());
                 add(RowId::Fullscreen, How::Switch(pr.fullscreen), tr("Start full screen"), String::new());
                 add(RowId::AutoNext, How::Switch(pr.auto_next), tr("Play the next file"), String::new());
+                add(RowId::ResumeVideos, How::Switch(pr.resume_videos), tr("Resume videos"), String::new());
                 let (how, v) = maybe(pr.info_online);
                 add(RowId::AboutOnline, how, tr("Look up movies and shows"), v);
                 add(RowId::Photo, steps, tr("Time per photo"), trf("{} s", &[&pr.photo_secs]));
@@ -2621,6 +2680,12 @@ impl App {
             _ => {}
         }
         match r.id {
+            RowId::MoreLanguages => {
+                if let Some(panel) = &mut self.panel {
+                    panel.expanded = true;
+                    panel.reveal = true;
+                }
+            }
             RowId::SubOff => self.choose_sub(None),
             RowId::Sub(id) => self.choose_sub(Some(id)),
             RowId::Aud(id) => {
@@ -2797,6 +2862,10 @@ impl App {
                 self.store.prefs.fullscreen ^= true;
                 String::new()
             }
+            RowId::ResumeVideos => {
+                self.store.prefs.resume_videos ^= true;
+                String::new()
+            }
             RowId::AutoNext => {
                 self.store.prefs.auto_next ^= true;
                 if self.playing {
@@ -2829,6 +2898,9 @@ impl App {
                     }
                 } else {
                     self.store.prefs.sub_online = Some(self.store.prefs.sub_online != Some(true));
+                }
+                if self.store.prefs.sub_online == Some(true) {
+                    self.hunt_subs(false);
                 }
                 String::new()
             }
@@ -3159,7 +3231,7 @@ impl App {
             }
         }
         // The same yellow as the focus ring: OK does this.
-        let label = if c.progress > 0.0 { tr("Resume") } else { tr("Play") };
+        let label = if self.store.prefs.resume_videos && c.progress > 0.0 { tr("Resume") } else { tr("Play") };
         let on = page.cards.get(page.focus).is_some_and(|f| f.pic.is_some());
         let r = Rect::new(m, if known.is_some() { 340.0 } else { 322.0 }, d.fonts.width(label, 30.0, W::Semi) + 104.0, 68.0);
         d.round(r, 12.0, if on { draw::ACCENT } else { draw::RAISED }, 1.0);
@@ -3395,6 +3467,11 @@ impl App {
                 Btn::Full => (icon::FULL, if self.now.full { tr("Window") } else { tr("Full screen") }),
             };
             d.icon(ic, x, by, size, if on { draw::BG } else { draw::HI });
+            if *b == Btn::Audio && self.now.audio_count > 1 {
+                let count = self.now.audio_count.to_string();
+                let color = if on { draw::BG } else { draw::HI };
+                d.text(x + 21.0, by - 17.0, 20.0, W::Semi, color, Al::Center, &count);
+            }
             if on {
                 let tw = d.fonts.width(label, 20.0, W::Semi);
                 let lx = x.max(m + tw / 2.0 - 14.0).min(w - m - tw / 2.0 + 14.0);
@@ -3494,7 +3571,10 @@ impl App {
         d.text(if page { ix.max(104.0) } else { ix + 52.0 }, TOP, size, W::Semi, draw::HI, Al::Left, &title);
         // Everything below the title scrolls as one.
         const RH: f32 = 66.0;
-        let (words, top) = self.about_words(p_kind, iw - 40.0);
+        let portrait = p_kind == PanelKind::Person;
+        let inset = if portrait { 128.0 } else { 0.0 };
+        let (words, top) = self.about_words(p_kind, iw - 40.0 - inset);
+        let top = if portrait { top.max(248.0) } else { top };
         let (from, to) = (100.0, h - 16.0);
         let note = if p_kind == PanelKind::Ask { self.type_.wrap(tr(ASK), 24.0, W::Reg, iw - 40.0, 20) } else { vec![] };
         let end = top + rows.len() as f32 * RH + if note.is_empty() { 0.0 } else { 40.0 + 34.0 * note.len() as f32 };
@@ -3511,10 +3591,13 @@ impl App {
         p.scroll = p.scroll.clamp(0.0, most);
         let scroll = p.scroll;
         d.clip(Some(Rect::new(ix - 6.0, from, iw + 12.0, to - from)));
+        if portrait {
+            self.person_face(d, Rect::new(ix + 20.0, 116.0 - scroll, 108.0, 108.0), slots);
+        }
         for (y, size, weight, ink, line) in &words {
             let y = y - scroll;
             if y > from - 30.0 && y < to + 30.0 {
-                d.text(ix + 20.0, y, *size, *weight, *ink, Al::Left, line);
+                d.text(ix + 20.0 + inset, y, *size, *weight, *ink, Al::Left, line);
             }
         }
         if most > 0.0 {
@@ -3554,15 +3637,14 @@ impl App {
                 }
                 lx += 40.0;
             }
-            // The way on, the two buttons or the switch stand at the end of the row; the value stands before them.
+            // All rows share the same control columns, including their pointer targets.
+            let room = (iw * 0.28).clamp(128.0, 200.0);
             let (end, y) = (b.x + b.w - 14.0, b.y.max(from));
             self.hits.push((Rect::new(b.x, y, b.w, (b.y + b.h).min(to) - y), Hit::Row(i)));
             let (val, vx, al) = match r.how {
                 How::Steps | How::Turn => {
                     let pair = if r.how == How::Steps { (icon::MINUS, icon::PLUS) } else { (icon::LESS, icon::MORE) };
-                    let val = d.fonts.cut(&r.value, 26.0, W::Reg, b.w * 0.36);
-                    // Wide enough that the buttons stay put while the value changes.
-                    let room = d.fonts.width(&val, 26.0, W::Reg).max(if r.how == How::Steps { 92.0 } else { b.w * 0.24 }) + 20.0;
+                    let val = d.fonts.cut(&r.value, 26.0, W::Reg, room - 16.0);
                     for (x, ic, dir) in [(end - 48.0, pair.1, 1), (end - 96.0 - room, pair.0, -1)] {
                         let k = Rect::new(x, b.cy() - 24.0, 48.0, 48.0);
                         let over = self.mouse_in && !self.pointer_hidden && k.has(self.at().0, self.at().1);
@@ -3574,22 +3656,25 @@ impl App {
                     (val, end - 48.0 - room / 2.0, Al::Center)
                 }
                 How::Switch(yes) => {
-                    let k = Rect::new(end - 66.0, b.cy() - 17.0, 60.0, 34.0);
+                    let k = Rect::new(end - 54.0, b.cy() - 17.0, 60.0, 34.0);
                     d.round(k, 17.0, if yes { draw::PURPLE } else { draw::LINE }, 1.0);
                     let x = if yes { k.x + k.w - 30.0 } else { k.x + 4.0 };
                     d.round(Rect::new(x, k.y + 4.0, 26.0, 26.0), 13.0, if yes { draw::HI } else { draw::MID }, 1.0);
                     (r.value.clone(), k.x - 16.0, Al::Right)
                 }
                 How::Open => {
-                    d.icon(icon::MORE, end - 16.0, b.cy(), 24.0, if on { draw::HI } else { draw::MID });
-                    (r.value.clone(), end - 40.0, Al::Right)
+                    d.icon(icon::MORE, end - 24.0, b.cy(), 24.0, if on { draw::HI } else { draw::MID });
+                    let val = d.fonts.cut(&r.value, 26.0, W::Reg, room - 16.0);
+                    (val, end - 48.0 - room / 2.0, Al::Center)
                 }
                 How::Plain => (r.value.clone(), b.x + b.w - 20.0, Al::Right),
             };
             let val = d.fonts.cut(&val, 26.0, W::Reg, (b.w - 60.0) * if matches!(r.id, RowId::Who(_)) { 0.42 } else { 0.6 });
             let vw = d.fonts.width(&val, 26.0, W::Reg);
             let until = match (r.how, val.is_empty()) {
-                (How::Steps | How::Turn, _) => self.hits.last().map_or(end, |h| h.0.x),
+                (How::Steps | How::Turn, _) => end - 96.0 - room,
+                (How::Open, false) => end - 48.0 - room,
+                (How::Open, true) => end - 48.0,
                 (_, true) => vx,
                 _ => vx - vw,
             };

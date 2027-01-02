@@ -218,3 +218,5 @@ Drive {} = Unidade {}
 No answer from {}. Is the internet on? = {} não responde. A internet está ligada?
 {} is busy, try again in a minute = {} está ocupado, tente de novo em um minuto
 All The Tropes doesn't let apps in from this network = O All The Tropes não aceita aplicativos desta rede
+More = Mais
+Resume videos = Retomar vídeos

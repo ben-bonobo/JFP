@@ -218,3 +218,5 @@ Drive {} = ड्राइव {}
 No answer from {}. Is the internet on? = {} से जवाब नहीं मिला। क्या इंटरनेट चालू है?
 {} is busy, try again in a minute = {} व्यस्त है, एक मिनट बाद फिर कोशिश करें
 All The Tropes doesn't let apps in from this network = All The Tropes इस नेटवर्क से ऐप को अनुमति नहीं देता
+More = अधिक
+Resume videos = वीडियो वहीं से चलाएँ

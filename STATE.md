@@ -10,7 +10,7 @@
 - Not code-signed: SmartScreen warns on first start
 - Releases have no OpenSubtitles key until the repository secret `OPENSUBTITLES_KEY` is set; people can use their own
 - All The Tropes may refuse some networks, and has little on recent titles
-- Film casts have no photos
+- Actor pages request portraits on demand. Initials remain when no supported photo is available
 - Interface is not readable by screen readers. Translations were not checked by native speakers yet: corrections are welcome in `assets/lang`
 - Stories, cast and tropes come in English only
 - Never run on real HDR, gamepad or two-display hardware by CI

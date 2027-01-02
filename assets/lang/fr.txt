@@ -218,3 +218,5 @@ Drive {} = Lecteur {}
 No answer from {}. Is the internet on? = Pas de réponse de {}. Internet fonctionne-t-il ?
 {} is busy, try again in a minute = {} est occupé, réessayez dans une minute
 All The Tropes doesn't let apps in from this network = All The Tropes n'accepte pas les applications depuis ce réseau
+More = Plus
+Resume videos = Reprendre les vidéos

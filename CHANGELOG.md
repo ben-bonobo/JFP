@@ -2,6 +2,13 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- Stop pauses video at the beginning. Settings → Resume videos controls whether reopening continues playback.
+- The sound button shows available tracks, including matching audio files beside a video.
+- Check missing subtitle languages on every video after consent. Show five languages first and expand with More.
+- Menu buttons share fixed columns. Actor details show a portrait when available.
+
 ## 0.4.0
 
 JFP in your language.
