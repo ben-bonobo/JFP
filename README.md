@@ -88,6 +88,7 @@ Drop a subtitle file on a playing film to use it.
 JFP works out which film or episode a file is from its name, its length, an IMDb number or a media library's `.nfo`. When it isn't certain it asks you once and remembers.
 
 - **Shows:** [TVmaze](https://www.tvmaze.com). **Films:** [Wikidata](https://www.wikidata.org) and [Wikipedia](https://en.wikipedia.org). Free, open, no account.
+- **Artwork:** Home checks for `Film-poster.jpg` or `Film.jpg` beside `Film.mkv` (PNG and WebP work too). With online lookups enabled, JFP also checks TVmaze and [Wikimedia Commons](https://commons.wikimedia.org) for posters. Cast portraits load as you scroll.
 - **Tropes:** [All The Tropes](https://allthetropes.org), the open sister of TV Tropes. Examples stay hidden until you ask, because they are spoilers. The wiki turns some networks away; JFP then shows the film's themes and a link to TV Tropes.
 - **IMDb** has no free service for apps, so JFP links to it.
 

@@ -37,6 +37,7 @@ pub struct Info {
     pub places: Vec<String>,
     /// The work's page on TV Tropes, when Wikidata knows it.
     pub tvtropes: Option<String>,
+    pub poster: Option<String>,
 }
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
@@ -326,6 +327,7 @@ fn show_info(s: &Value) -> Info {
     Info {
         id: format!("tvmaze:{}", s["id"]),
         title: text(&s["name"]),
+        poster: s["image"]["medium"].as_str().map(String::from),
         year: year_of(&s["premiered"]),
         genres: s["genres"].as_array().into_iter().flatten().map(text).take(3).collect(),
         rating: s["rating"]["average"].as_f64(),
@@ -494,6 +496,7 @@ fn film_info(e: &Value, names: &BTreeMap<String, String>) -> Info {
         themes: themes(e, names),
         places: named(e, "P840", 4, names),
         tvtropes: tvtropes(e),
+        poster: commons_file(e, "P3383"),
     }
 }
 fn tvtropes(e: &Value) -> Option<String> {
@@ -829,6 +832,7 @@ pub enum Job {
     Tropes(Box<Info>),
     Meaning(String),
     Photo(String),
+    Poster(PathBuf, Option<String>, Option<String>),
 }
 pub enum Found {
     Info(PathBuf, Result<Box<Info>, Why>),
@@ -837,6 +841,7 @@ pub enum Found {
     Tropes(String, Result<Tropes, String>),
     Meaning(String, String),
     Photo(String, Option<RgbImage>),
+    Poster(PathBuf, Option<RgbImage>),
 }
 fn look(p: &Path, minutes: f64, fingerprint: bool, asked: bool) -> Result<Box<Info>, Why> {
     let f = file(&key(p));
@@ -855,13 +860,25 @@ fn look(p: &Path, minutes: f64, fingerprint: bool, asked: bool) -> Result<Box<In
     }
     r.map(Box::new)
 }
+fn commons_file(entity: &Value, property: &str) -> Option<String> {
+    claims(entity, property).find_map(|c| value(c).as_str()).map(|name| format!("File:{name}"))
+}
+fn commons_url(name: &str) -> Option<String> {
+    let title = online::encode(name);
+    let query = format!("action=query&prop=imageinfo&iiprop=url&iiurlwidth=330&titles={title}");
+    let reply = get(Site::Wikipedia, &query).ok()??;
+    reply["query"]["pages"][0]["imageinfo"][0]["thumburl"].as_str().map(String::from)
+}
 /// Resolve the exact cast member by provider ID. Never guess from a shared name.
 fn portrait(id: &str) -> Option<String> {
     let (site, key) = id.split_once(':')?;
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     match site {
         "wikidata" if digits(key.strip_prefix('Q')?) => {
-            let entity = entities(&[key.to_string()], "sitelinks").ok()?.pop()?;
+            let entity = entities(&[key.to_string()], "claims|sitelinks").ok()?.pop()?;
+            if let Some(url) = commons_file(&entity, "P18").and_then(|name| commons_url(&name)) {
+                return Some(url);
+            }
             let title = online::encode(entity["sitelinks"]["enwiki"]["title"].as_str()?);
             let query = format!("action=query&prop=pageimages&pithumbsize=320&pilicense=free&redirects=1&titles={title}");
             let page = get(Site::Wikipedia, &query).ok()??;
@@ -874,6 +891,23 @@ fn portrait(id: &str) -> Option<String> {
         _ => None,
     }
 }
+fn decode(bytes: &[u8]) -> Option<RgbImage> {
+    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    (limits.max_image_width, limits.max_image_height) = (Some(3000), Some(4500));
+    limits.max_alloc = Some(80 * 1024 * 1024);
+    r.limits(limits);
+    r.decode().ok().map(|i| i.to_rgb8())
+}
+fn local_image(path: &Path) -> Option<RgbImage> {
+    use std::io::Read;
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(MAX_PHOTO * 4).read_to_end(&mut bytes).ok()?;
+    decode(&bytes)
+}
 fn photo(url: &str) -> Option<RgbImage> {
     use std::io::Read;
     let ok = url.starts_with("https://static.tvmaze.com/")
@@ -883,18 +917,56 @@ fn photo(url: &str) -> Option<RgbImage> {
         return None;
     }
     let f = file(url).with_extension("jpg");
-    let bytes = std::fs::read(&f).ok().or_else(|| {
-        let mut b = Vec::new();
-        update::agent().get(url).call().ok()?.body_mut().with_config().limit(MAX_PHOTO).reader().read_to_end(&mut b).ok()?;
-        std::fs::create_dir_all(dir()).ok();
-        std::fs::write(&f, &b).ok();
-        Some(b)
-    })?;
-    let mut r = image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Jpeg);
-    let mut l = image::Limits::default();
-    (l.max_image_width, l.max_image_height) = (Some(2000), Some(3000));
-    r.limits(l);
-    r.decode().ok().map(|i| i.to_rgb8())
+    if let Some(img) = local_image(&f) {
+        return Some(img);
+    }
+    let mut b = Vec::new();
+    update::agent().get(url).call().ok()?.body_mut().with_config().limit(MAX_PHOTO).reader().read_to_end(&mut b).ok()?;
+    let img = decode(&b)?;
+    std::fs::create_dir_all(dir()).ok();
+    std::fs::write(&f, &b).ok();
+    Some(img)
+}
+fn cached_art(key: &str, resolve: impl FnOnce() -> Option<String>) -> Option<RgbImage> {
+    let f = file(&format!("art|{key}")).with_extension("json");
+    if let Some(img) = read::<String>(&f, FRESH).and_then(|url| photo(&url)) {
+        return Some(img);
+    }
+    let url = resolve()?;
+    let img = photo(&url)?;
+    write(&f, &url);
+    Some(img)
+}
+fn poster(video: &Path, id: Option<String>, source: Option<String>) -> Option<RgbImage> {
+    let stem = video.file_stem()?.to_string_lossy();
+    for suffix in ["-poster.jpg", ".jpg", ".png", ".webp", "-poster.png", "-poster.webp"] {
+        if let Some(img) = local_image(&video.with_file_name(format!("{stem}{suffix}"))) {
+            return Some(img.thumbnail(450, 675));
+        }
+    }
+    let id = id?;
+    cached_art(&format!("poster|{id}"), || {
+        // Old metadata may predate the artwork field. Recover it by the saved provider ID.
+        let src = source.or_else(|| {
+            let (site, key) = id.split_once(':')?;
+            match site {
+                "tvmaze" if key.parse::<u64>().is_ok() => {
+                    let show = get(Site::Tvmaze, &format!("/shows/{key}")).ok()??;
+                    show["image"]["medium"].as_str().map(String::from)
+                }
+                "wikidata" if key.strip_prefix('Q')?.parse::<u64>().is_ok() => {
+                    let entity = entities(&[key.to_string()], "claims").ok()?.pop()?;
+                    commons_file(&entity, "P3383")
+                }
+                _ => None,
+            }
+        })?;
+        if src.starts_with("File:") {
+            commons_url(&src)
+        } else {
+            Some(src)
+        }
+    })
 }
 fn work(j: Job) -> Found {
     match j {
@@ -938,8 +1010,12 @@ fn work(j: Job) -> Found {
             let m = read::<String>(&f, FRESH).or_else(|| meaning(&p).ok().inspect(|m| write(&f, m)));
             Found::Meaning(p, m.unwrap_or_default())
         }
+        Job::Poster(path, id, source) => {
+            let image = poster(&path, id, source);
+            Found::Poster(path, image)
+        }
         Job::Photo(u) => {
-            let i = if u.starts_with("http") { photo(&u) } else { portrait(&u).and_then(|url| photo(&url)) };
+            let i = if u.starts_with("http") { photo(&u) } else { cached_art(&u, || portrait(&u)) };
             Found::Photo(u, i)
         }
     }
@@ -954,7 +1030,7 @@ pub fn start(reply: impl Fn(Found) + Send + Clone + 'static) -> Sender<Job> {
             let (rx, photos) = rx;
             for j in rx {
                 match (&j, &photos) {
-                    (Job::Photo(_), Some(p)) => drop(p.send(j)),
+                    (Job::Photo(_) | Job::Poster(..), Some(p)) => drop(p.send(j)),
                     _ => reply(work(j)),
                 }
             }
@@ -970,6 +1046,20 @@ mod tests {
     use serde_json::json;
     fn w(s: &str) -> Vec<String> {
         subs::tokens(s)
+    }
+    #[test]
+    fn poster_is_distinct_from_a_still() {
+        let entity = json!({"claims": {
+            "P18": [{"mainsnak": {"datavalue": {"value": "Still.jpg"}}}],
+            "P3383": [{"mainsnak": {"datavalue": {"value": "Poster.jpg"}}}]
+        }});
+        assert_eq!(commons_file(&entity, "P3383").as_deref(), Some("File:Poster.jpg"));
+        assert!(decode(b"<html>error</html>").is_none());
+        for format in [image::ImageFormat::Png, image::ImageFormat::Jpeg, image::ImageFormat::WebP] {
+            let mut data = std::io::Cursor::new(Vec::new());
+            RgbImage::new(4, 6).write_to(&mut data, format).unwrap();
+            assert_eq!(decode(data.get_ref()).unwrap().dimensions(), (4, 6));
+        }
     }
     #[test]
     fn portraits_reject_invalid_ids_and_untrusted_hosts() {
@@ -1085,6 +1175,11 @@ mod tests {
         );
         assert_eq!(by_imdb("tt0073195", None).unwrap().unwrap().id, film.id);
         assert_eq!(by_imdb("tt0303461", Some((1, 2))).unwrap().unwrap().id, show.id);
+        let face = film.cast.iter().take(3).find_map(|p| portrait(&p.id).and_then(|url| photo(&url)));
+        assert!(face.is_some(), "film actor image");
+        assert!(show.poster.as_deref().and_then(photo).is_some(), "series poster");
+        assert!(show.cast[0].photo.as_deref().and_then(photo).is_some(), "series actor image");
+        println!("Decoded a film portrait, a TV portrait and a series poster");
         let known = credits(&show.cast[0].id).unwrap().len();
         println!("credits: tv {known}, film {}", credits(&film.cast[0].id).unwrap().len());
         assert!(known > 1);

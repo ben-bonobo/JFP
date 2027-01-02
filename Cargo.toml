@@ -1,6 +1,6 @@
 [package]
 name = "jfp"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 rust-version = "1.88"
 description = "Just F* Play: a one-file, TV-friendly media player"
@@ -14,7 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 interprocess = "2"
 jiff = "1"
 libloading = "0.9"
