@@ -218,3 +218,5 @@ Drive {} = 驱动器 {}
 No answer from {}. Is the internet on? = {} 没有响应。网络是否已连接？
 {} is busy, try again in a minute = {} 繁忙，请一分钟后重试
 All The Tropes doesn't let apps in from this network = All The Tropes 不允许此网络中的应用访问
+More = 更多
+Resume videos = 继续播放视频

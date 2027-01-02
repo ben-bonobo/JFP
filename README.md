@@ -36,7 +36,7 @@ Needs 64-bit Windows 10 (1809) or 11. Nothing else to install.
 - **Tells you what you're watching.** Press `I` for the story, the cast with their characters, what else you know them from, and the tropes. [More](#what-am-i-watching)
 - **Your subtitles, your way.** 11 built-in fonts plus all of yours, 10 styles from a thin outline to neon, 7 colours, top to bottom, left to right. You see each choice on the film while you choose.
 - **Plays what others give up on.** A file with holes, like an unfinished download, goes on behind the hole and tells you what it skipped.
-- **Remembers.** Where you stopped, which language you picked, how big you like the text. The home screen offers the next episode.
+- **Remembers.** Where you stopped (turn off *Settings → Resume videos* to always start at the beginning), which language you picked, how big you like the text. The home screen offers the next episode.
 - **Speaks your language.** 15 of them, from Hebrew to Japanese, mirrored where people read from right to left. [Correct or add one](CONTRIBUTING.md#translations): it is one text file.
 - **Made for the TV.** Large type, one clear highlight, safe margins, works with arrows + OK + Back.
 - **One window.** Open another file while it runs and it plays there.
@@ -57,7 +57,7 @@ Everything works with **arrows, OK and Back**. The rest is for speed. **`F1` sho
 | Do this | Keyboard | Gamepad | Mouse |
 |---|---|---|---|
 | Play / pause | `Space` `Enter` `K` | A, Start | Click |
-| Stop, and go to the home screen | Media Stop key | | Stop button |
+| Stop video at 0:00 and keep it open | Media Stop key | | Stop button |
 | Back 10 s / forward 10 s (hold: faster) | `←` `→`, `J` `L` | D-pad, stick | Drag the timeline |
 | Back 5 s / forward 5 s | | | **Scroll on the film** |
 | Controls, then buttons | `↓` | D-pad down | Move |
@@ -99,9 +99,11 @@ It asks before the first lookup, and your home videos are never looked up by the
 
 Press the subtitle button in the controls. Change font, style, colour, height, side, size and timing while the film plays. JFP keeps your choice for everything you watch.
 
+The sound button shows the track count when there are alternatives. Open it to choose any track, including files like `Film.he.mka` beside `Film.mkv`.
+
 ## Missing subtitles
 
-When a video has no subtitles in your language, JFP asks once whether it may look on [OpenSubtitles.com](https://www.opensubtitles.com). After that it finds and adds them by itself, and keeps them.
+When a video has no subtitles in your language, JFP asks once whether it may look on [OpenSubtitles.com](https://www.opensubtitles.com). It checks every video for missing preferred languages, even short clips and videos in your language. Downloads stay available when subtitles are off. With more than five languages, choose *More* to see every track.
 
 The service wants every app to carry a key. If Settings says *Needs a key*:
 

@@ -218,3 +218,5 @@ Drive {} = 드라이브 {}
 No answer from {}. Is the internet on? = {}에서 응답이 없습니다. 인터넷에 연결되어 있나요?
 {} is busy, try again in a minute = {} 서버가 바쁩니다. 1분 뒤에 다시 시도하세요
 All The Tropes doesn't let apps in from this network = All The Tropes가 이 네트워크의 앱 접근을 허용하지 않습니다
+More = 더보기
+Resume videos = 동영상 이어 보기

@@ -287,6 +287,34 @@ pub struct Track {
     pub default: bool,
 }
 
+/// Speech is not a subtitle. Forced dialogue alone is not a complete translation either.
+pub fn missing(tracks: &[Track], langs: &[String]) -> Vec<String> {
+    let have: Vec<_> = tracks.iter().filter(|t| !t.forced).filter_map(|t| lang_code(&t.lang)).collect();
+    langs.iter().filter(|l| lang_code(l).is_some_and(|c| !have.contains(&c))).cloned().collect()
+}
+
+/// Keep original indices for selection. Show one row per language before exposing alternate versions.
+pub fn menu(langs: &[&str], prefs: &[String], active: Option<usize>, expanded: bool) -> (Vec<usize>, bool) {
+    const COMMON: &[&str] = &["en", "zh", "hi", "es", "ar", "fr", "pt", "ru", "id", "de", "ja", "tr", "vi", "ko", "it"];
+    let codes: Vec<_> = langs.iter().map(|l| lang_code(l).unwrap_or(l)).collect();
+    let mut order: Vec<_> = (0..langs.len()).collect();
+    let mut seen = std::collections::HashSet::new();
+    if codes.iter().copied().filter(|c| !c.is_empty()).collect::<std::collections::HashSet<_>>().len() <= 5 {
+        return (order, false);
+    }
+    order.sort_by_key(|&i| {
+        let c = codes[i];
+        let pref = prefs.iter().position(|l| lang_code(l).unwrap_or(l) == c).unwrap_or(usize::MAX);
+        let common = COMMON.iter().position(|&l| l == c).unwrap_or(usize::MAX);
+        (Some(i) != active, pref, common, c.is_empty())
+    });
+    let (mut first, rest): (Vec<_>, Vec<_>) = order.into_iter().partition(|&i| seen.len() < 5 && seen.insert(codes[i]));
+    if expanded {
+        first.extend(rest);
+    }
+    (first, !expanded)
+}
+
 /// Which track to show: preferred languages in order, a file next to the video before a built-in track,
 /// full subtitles before forced or hearing-impaired ones.
 pub fn pick(tracks: &[Track], langs: &[String]) -> Option<i64> {
@@ -333,6 +361,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn subtitle_menu_keeps_the_active_version_and_expands_without_losing_ids() {
+        let tags = ["it", "eng", "de", "es", "he", "zh", "en", "fr"];
+        let (short, more) = menu(&tags, &["he".into()], Some(6), false);
+        assert!(more);
+        assert_eq!(short, [6, 4, 5, 3, 7]);
+        let (mut all, more) = menu(&tags, &["he".into()], Some(6), true);
+        assert!(!more);
+        assert!(all.starts_with(&short));
+        all.sort_unstable();
+        assert_eq!(all, (0..tags.len()).collect::<Vec<_>>());
+        assert_eq!(menu(&tags[..5], &[], None, false), (vec![0, 1, 2, 3, 4], false));
+    }
+    #[test]
+    fn missing_languages_ignore_forced_tracks() {
+        let full = Track { lang: "eng".into(), ..Track::default() };
+        let forced = Track { lang: "heb".into(), forced: true, ..Track::default() };
+        assert_eq!(missing(&[full, forced], &["en".into(), "he".into()]), ["he"]);
+    }
+    #[test]
+    fn matching_audio_only() {
+        let d = Dir::new("audio", &[("Film.he.mka", b""), ("Film.mp3", b""), ("Film2.en.aac", b""), ("Film.trailer.wav", b"")]);
+        let tracks = media::audio_files(&d.0.join("Film.mkv"));
+        assert_eq!(tracks.len(), 2);
+        assert!(tracks.iter().any(|t| t.1 == "he"));
+    }
     #[test]
     fn episode_tags() {
         assert_eq!(episode("Show.S01E02.1080p"), Some((1, 2)));

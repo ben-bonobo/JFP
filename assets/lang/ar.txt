@@ -218,3 +218,5 @@ Drive {} = القرص {}
 No answer from {}. Is the internet on? = لا رد من {}. هل الإنترنت متصل؟
 {} is busy, try again in a minute = ‏{} مشغول، حاول بعد دقيقة
 All The Tropes doesn't let apps in from this network = لا يسمح All The Tropes للتطبيقات بالدخول من هذه الشبكة
+More = المزيد
+Resume videos = استئناف الفيديوهات

@@ -218,3 +218,5 @@ Drive {} = Диск {}
 No answer from {}. Is the internet on? = {} не отвечает. Интернет подключён?
 {} is busy, try again in a minute = {} занят, попробуйте через минуту
 All The Tropes doesn't let apps in from this network = All The Tropes не пускает приложения из этой сети
+More = Ещё
+Resume videos = Продолжать просмотр

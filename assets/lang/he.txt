@@ -218,3 +218,5 @@ Drive {} = כונן {}
 No answer from {}. Is the internet on? = אין תשובה מ-{}. האינטרנט מחובר?
 {} is busy, try again in a minute = ‏{} עמוס, כדאי לנסות שוב בעוד דקה
 All The Tropes doesn't let apps in from this network = ‏All The Tropes לא מאפשר גישה לאפליקציות מהרשת הזו
+More = עוד
+Resume videos = המשך סרטונים מהנקודה האחרונה

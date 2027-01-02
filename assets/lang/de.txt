@@ -218,3 +218,5 @@ Drive {} = Laufwerk {}
 No answer from {}. Is the internet on? = Keine Antwort von {}. Ist das Internet verbunden?
 {} is busy, try again in a minute = {} ist ausgelastet, versuche es in einer Minute
 All The Tropes doesn't let apps in from this network = All The Tropes lässt Apps aus diesem Netzwerk nicht zu
+More = Mehr
+Resume videos = Videos fortsetzen

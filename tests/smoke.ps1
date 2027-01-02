@@ -47,7 +47,11 @@ Play 'the last jump wins' "expect time-pos > 0.5; key l; key l; key HOME; wait 1
 Set-Content "$work\JFP-data\state.json" '{"prefs":{"lang":"he","hinted":true,"info_online":false,"sub_online":false}}'
 Play 'Hebrew interface, subtitle size' "expect time-pos > 0.5; key p; key F1; wait 0.5; shot $shots\hebrew-help.png; key ESC; wait 0.3; subtitle-settings; wait 0.5; key LEFT; key LEFT; wait 0.3; expect sub-scale > 1.15; key RIGHT; wait 0.3; expect sub-scale < 1.15; shot $shots\hebrew-style.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
 Remove-Item "$work\JFP-data\state.json"
-Play 'media Stop key' "expect time-pos > 0.5; key STOP; expect idle-active == true; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
+$dub = "$work\media\Night Shift\Night.Shift.S01E01.Pilot.1080p.fr.flac"
+Copy-Item "$work\media\Music\01 First Light.flac" $dub
+Play 'separate audio track' "expect time-pos > 0.5; expect track-list has fr.flac; key p; key DOWN; wait 0.4; shot $shots\alternate-audio.png; subtitle-settings; wait 0.5; shot $shots\menu-grid.png; do set fullscreen no; do set geometry 640x480; wait 1; shot $shots\menu-grid-small.png; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
+Remove-Item $dub
+Play 'video Stop resets and stays open' "expect time-pos > 1; key STOP; expect pause == true; expect time-pos < 0.5; expect path has S01E01; key p; expect time-pos > 0.5; quit" 'Night Shift\Night.Shift.S01E01.Pilot.1080p.mkv'
 # A minute of film with zeros where seconds 18 to 39 should be, like an unfinished download. It must not wait there.
 Copy-Item "$root\tests\damaged" "$work\media\Damaged" -Recurse
 Play 'damaged film goes on behind the hole' "expect time-pos > 1; do seek 15 absolute+exact; expect time-pos > 38; expect time-pos < 50; wait 0.5; shot $shots\damaged.png; quit" 'Damaged\Hole.2020.mp4'
