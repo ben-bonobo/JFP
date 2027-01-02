@@ -13,7 +13,7 @@ name = "JFP"
 path = "src/main.rs"
 
 [dependencies]
-ed25519-dalek = { version = "2", default-features = false, features = ["fast"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 interprocess = "2"
 jiff = "1"
