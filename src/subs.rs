@@ -315,6 +315,24 @@ pub fn menu(langs: &[&str], prefs: &[String], active: Option<usize>, expanded: b
     (first, !expanded)
 }
 
+/// Limit sound by track count even when several tracks share a language.
+pub fn audio_menu(langs: &[&str], pref: &str, active: Option<usize>, expanded: bool) -> (Vec<usize>, bool) {
+    let prefs = (!pref.is_empty()).then(|| pref.to_owned());
+    let (mut order, _) = menu(langs, prefs.as_slice(), active, true);
+    if order.len() <= 5 {
+        return (order, false);
+    }
+    // The language menu leaves files with five or fewer languages in file order.
+    if let Some(i) = active.filter(|&i| i < order.len() && !order[..5].contains(&i)) {
+        order.retain(|&j| j != i);
+        order.insert(0, i);
+    }
+    if !expanded {
+        order.truncate(5);
+    }
+    (order, !expanded)
+}
+
 /// Which track to show: preferred languages in order, a file next to the video before a built-in track,
 /// full subtitles before forced or hearing-impaired ones.
 pub fn pick(tracks: &[Track], langs: &[String]) -> Option<i64> {
@@ -338,6 +356,18 @@ pub fn pick(tracks: &[Track], langs: &[String]) -> Option<i64> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn audio_menu_limits_tracks_and_keeps_the_selection() {
+        let tags = ["en", "en", "en", "en", "en", "en", "en", "en"];
+        let (short, more) = audio_menu(&tags, "", Some(7), false);
+        assert!(more);
+        assert_eq!(short, vec![7, 0, 1, 2, 3]);
+        let (all, more) = audio_menu(&tags, "", Some(7), true);
+        assert!(!more);
+        assert_eq!(all, vec![7, 0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(audio_menu(&tags[..5], "", None, false), (vec![0, 1, 2, 3, 4], false));
+    }
 
     struct Dir(PathBuf);
     impl Dir {

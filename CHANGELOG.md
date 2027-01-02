@@ -2,6 +2,10 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- Show up to five sound tracks and reveal the rest with More. Remove the track count from the sound button.
+
 ## 0.4.2
 
 - Show actor portraits directly in the cast list. Try Wikimedia Commons and Wikipedia for films and TVmaze for shows.
