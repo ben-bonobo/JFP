@@ -37,7 +37,7 @@ windows-sys = { version = "0.61", features = [
 
 [build-dependencies]
 sha2 = "0.11"
-zstd = { version = "0.13", default-features = false }
+zstd = { version = "0.14", default-features = false }
 winresource = "0.1"
 
 # Thumbnails are scaled on the CPU; unoptimised image code is painfully slow.
